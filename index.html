@@ -55,6 +55,7 @@
       </div>
       <div class="topbar-right">
         <span id="syncBadge" class="sync-badge"></span>
+        <button class="btn ghost small" id="trashBtn" title="Papelera y versiones anteriores">Papelera <span class="trash-count" id="trashCount"></span></button>
         <button class="btn ghost small" id="logoutBtn">Salir</button>
       </div>
     </div>
@@ -136,6 +137,20 @@
       <button value="ok" class="btn primary">Guardar</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="trashDialog" class="dlg trash-dlg">
+  <div class="trash-wrap">
+    <div class="trash-head">
+      <h3>Papelera</h3>
+      <button type="button" class="lb-close dark" id="trashClose" aria-label="Cerrar">×</button>
+    </div>
+    <p class="pd-sub">Todo lo que se borra queda aquí y se puede recuperar.</p>
+    <ul class="trash-list" id="trashList"></ul>
+    <h4 class="trash-h4">Versiones anteriores del muestrario</h4>
+    <p class="pd-sub">Copia automática del muestrario completo en cada cambio (últimas 60).</p>
+    <ul class="trash-list" id="versionList"></ul>
+  </div>
 </dialog>
 
 <dialog id="confirmDialog" class="dlg small">

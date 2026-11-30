@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 const CLAVE_HASH = () => process.env.MUESTRARIO_CLAVE_HASH || '541f9438bf8df592c18245d8e35d1ad24e88cca6ed287c35ee3e08ffe713f83c';
 const hash = (t) => createHash('sha256').update(t, 'utf8').digest('hex');
 const MAX_FOTO = 5.5 * 1024 * 1024;
+const MAX_VERSIONES = 60;
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 
@@ -23,11 +24,37 @@ export default async (req) => {
     if (req.method === 'PUT') {
       const body = await req.json().catch(() => null);
       if (!body || !Array.isArray(body.refs)) return json({ error: 'Datos inválidos' }, 400);
+      // Copia de seguridad de la versión anterior antes de sobrescribir
+      const previo = await store.get('estado', { type: 'json' });
+      if (previo?.refs) {
+        const fecha = previo.actualizado || new Date().toISOString();
+        await store.setJSON(`hist/${fecha}`, previo, { metadata: { fecha, refs: previo.refs.length } });
+        const { blobs } = await store.list({ prefix: 'hist/' });
+        const viejas = blobs.map((b) => b.key).sort().slice(0, Math.max(0, blobs.length - MAX_VERSIONES));
+        await Promise.all(viejas.map((k) => store.delete(k)));
+      }
       body.actualizado = new Date().toISOString();
       await store.setJSON('estado', body);
       return json({ ok: true });
     }
     return json({ error: 'Método no permitido' }, 405);
+  }
+
+  if (ruta === 'historial') {
+    if (!autorizado) return json({ error: 'No autorizado' }, 401);
+    const store = getStore({ name: 'muestrario', consistency: 'strong' });
+    const k = url.searchParams.get('k');
+    if (k) {
+      if (!k.startsWith('hist/')) return json({ error: 'No encontrado' }, 404);
+      return json((await store.get(k, { type: 'json' })) ?? null);
+    }
+    const { blobs } = await store.list({ prefix: 'hist/' });
+    const lista = await Promise.all(blobs.map(async (b) => {
+      const m = await store.getMetadata(b.key);
+      return { key: b.key, fecha: m?.metadata?.fecha || b.key.slice(5), refs: m?.metadata?.refs };
+    }));
+    lista.sort((a, b) => b.key.localeCompare(a.key));
+    return json(lista);
   }
 
   if (ruta === 'foto') {

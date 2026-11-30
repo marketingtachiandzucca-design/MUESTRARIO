@@ -40,10 +40,16 @@ async function sha256(txt) {
 }
 
 let toastT;
-function toast(msg, err = false) {
+function toast(msg, err = false, accion = null) {
   const t = $('#toast');
-  t.textContent = msg; t.classList.toggle('err', err); t.classList.add('show');
-  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600);
+  t.textContent = msg; t.classList.toggle('err', err); t.classList.toggle('con-accion', !!accion);
+  if (accion) {
+    const b = document.createElement('button'); b.className = 'toast-btn'; b.textContent = accion.texto;
+    b.onclick = () => { t.classList.remove('show'); accion.fn(); };
+    t.appendChild(b);
+  }
+  t.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), accion ? 9000 : 2600);
 }
 
 const ICON = {
@@ -126,6 +132,40 @@ function mutate(fn, okMsg) {
     }
   });
   return saving;
+}
+
+/* ---------------- Papelera: todo lo borrado se puede recuperar ---------------- */
+const MAX_PAPELERA = 200;
+function aPapelera(s, item) {
+  s.papelera = s.papelera || [];
+  s.papelera.unshift({ id: 'p' + uid(), fecha: new Date().toISOString(), ...JSON.parse(JSON.stringify(item)) });
+  s.papelera.length = Math.min(s.papelera.length, MAX_PAPELERA);
+}
+function restaurarEn(s, pid) {
+  const i = (s.papelera || []).findIndex((p) => p.id === pid); if (i < 0) return 'No encontrado en la papelera';
+  const p = s.papelera[i]; const ref = p.refId && s.refs.find((r) => r.id === p.refId);
+  if (p.tipo === 'ref') {
+    const r = p.data; if (s.refs.some((x) => x.id === r.id)) r.id = 'r' + uid();
+    s.refs.push(r);
+  } else if (!ref) return 'La referencia de este elemento ya no existe. Restaura primero la referencia.';
+  else if (p.tipo === 'color') { if (ref.colores.some((c) => c.id === p.data.id)) p.data.id = 'c' + uid(); ref.colores.push(p.data); }
+  else if (p.tipo === 'nota') (ref.notas = ref.notas || []).push(p.data);
+  else if (p.tipo === 'foto') {
+    const c = ref.colores.find((x) => x.id === p.colorId); if (!c) return 'El color de esta foto ya no existe. Restaura primero el color.';
+    c.fotos = c.fotos || {}; c.fotos[p.vista] = p.url;
+  }
+  s.papelera.splice(i, 1);
+  return null;
+}
+function restaurar(pid, msg = 'Recuperado') {
+  let error = null;
+  return mutate((s) => { error = restaurarEn(s, pid); if (error) throw new Error(error); }, msg);
+}
+const ofrecerDeshacer = (pid, msg) => toast(msg, false, { texto: 'Deshacer', fn: () => restaurar(pid, 'Deshecho') });
+// Borra y guarda en papelera; muestra "Deshacer".
+function borrar(item, quitar, msg) {
+  let pid = null;
+  return mutate((s) => { quitar(s); aPapelera(s, item); pid = s.papelera[0].id; }).then(() => { if (pid) ofrecerDeshacer(pid, msg); });
 }
 
 const findRef = (id) => state.refs.find((r) => r.id === id);
@@ -266,6 +306,7 @@ function render() {
   const caret = focusId ? act.selectionStart : 0;
   $('#catalog').innerHTML = html;
   if (focusId) { const ta = $(`.ref[data-id="${focusId}"] [data-note-input]`); if (ta) { ta.focus(); ta.setSelectionRange(caret, caret); } }
+  renderPapelera();
   const b = $('#syncBadge');
   b.className = 'sync-badge ' + MODE;
   b.innerHTML = MODE === 'nube' ? '<span>Guardado en la nube</span>' : '<span>Guardado en este dispositivo</span>';
@@ -769,7 +810,8 @@ $('#colorDialog').addEventListener('close', async () => {
     const ref = findRef(refId); const c = findColor(ref, colorId);
     if (await confirmar(`¿Eliminar el color ${c.nombre} de la ref. ${ref.ref} con sus fotos?`)) {
       delete ui.color[refId];
-      mutate((s) => { const r = s.refs.find((x) => x.id === refId); r.colores = r.colores.filter((x) => x.id !== colorId); }, 'Color eliminado');
+      borrar({ tipo: 'color', refId, ref: ref.ref, data: c, color: c.nombre },
+        (s) => { const r = s.refs.find((x) => x.id === refId); r.colores = r.colores.filter((x) => x.id !== colorId); }, `Color ${c.nombre} eliminado`);
     }
   }
 });
@@ -807,13 +849,15 @@ $('#catalog').addEventListener('click', async (e) => {
     case 'del-foto': {
       const c = findColor(ref, cid);
       if (await confirmar(`¿Quitar la foto de ${vista} (${c.nombre}) de la ref. ${ref.ref}?`))
-        mutate((s) => { const cc = findColor(s.refs.find((r) => r.id === ref.id), cid); if (cc?.fotos) delete cc.fotos[vista]; }, 'Foto quitada');
+        borrar({ tipo: 'foto', refId: ref.id, ref: ref.ref, colorId: cid, color: c.nombre, vista, url: c.fotos[vista] },
+          (s) => { const cc = findColor(s.refs.find((r) => r.id === ref.id), cid); if (cc?.fotos) delete cc.fotos[vista]; }, 'Foto quitada');
       break;
     }
     case 'edit-ref': abrirRef(ref); break;
     case 'del-ref':
-      if (await confirmar(`¿Eliminar la referencia ${ref.ref} · ${ref.nombre}? Se borrarán sus colores, fotos y notas.`))
-        mutate((s) => { s.refs = s.refs.filter((r) => r.id !== ref.id); }, 'Referencia eliminada');
+      if (await confirmar(`¿Eliminar la referencia ${ref.ref} · ${ref.nombre}? Irá a la papelera con sus colores, fotos y notas.`))
+        borrar({ tipo: 'ref', data: ref, ref: ref.ref, nombre: ref.nombre },
+          (s) => { s.refs = s.refs.filter((r) => r.id !== ref.id); }, `Ref. ${ref.ref} eliminada`);
       break;
     case 'add-note': {
       const ta = card.querySelector('[data-note-input]'); const texto = ta.value.trim();
@@ -826,7 +870,8 @@ $('#catalog').addEventListener('click', async (e) => {
     case 'del-note': {
       const nid = el.dataset.note;
       if (await confirmar('¿Borrar esta nota?'))
-        mutate((s) => { const r = s.refs.find((x) => x.id === ref.id); r.notas = (r.notas || []).filter((n) => n.id !== nid); }, 'Nota borrada');
+        borrar({ tipo: 'nota', refId: ref.id, ref: ref.ref, data: (ref.notas || []).find((n) => n.id === nid) },
+          (s) => { const r = s.refs.find((x) => x.id === ref.id); r.notas = (r.notas || []).filter((n) => n.id !== nid); }, 'Nota borrada');
       break;
     }
   }
@@ -872,6 +917,61 @@ $('#search').addEventListener('input', (e) => {
   searchT = setTimeout(() => { ui.q = e.target.value.trim().toLowerCase(); render(); }, 150);
 });
 $('#addRefBtn').addEventListener('click', () => abrirRef(null, ui.galga !== 'todas' ? ui.galga : '3'));
+/* ---------- Diálogo de papelera y versiones ---------- */
+const TIPO_TXT = { ref: 'Referencia', color: 'Color', nota: 'Nota', foto: 'Foto' };
+function describir(p) {
+  if (p.tipo === 'ref') return `<b>Ref. ${esc(p.ref)}</b> · ${esc(p.nombre || '')}`;
+  if (p.tipo === 'color') return `<b>${esc(p.color)}</b> · ref. ${esc(p.ref)}`;
+  if (p.tipo === 'nota') return `“${esc((p.data?.texto || '').slice(0, 90))}${(p.data?.texto || '').length > 90 ? '…' : ''}” · ref. ${esc(p.ref)}`;
+  if (p.tipo === 'foto') return `${esc(p.vista)} · ${esc(p.color)} · ref. ${esc(p.ref)}`;
+  return '';
+}
+function renderPapelera() {
+  const items = state.papelera || [];
+  $('#trashCount').textContent = items.length ? items.length : '';
+  if (!$('#trashDialog').open) return;
+  const faltan = SEED().refs.filter((r) => !state.refs.some((x) => x.ref === r.ref) && !items.some((p) => p.tipo === 'ref' && p.ref === r.ref));
+  $('#trashList').innerHTML = (items.length ? items.map((p) => `
+    <li class="trash-item">
+      ${p.tipo === 'foto' && p.url ? `<img src="${esc(p.url)}" alt="">` : `<span class="trash-tipo">${TIPO_TXT[p.tipo] || ''}</span>`}
+      <div class="trash-txt">${p.tipo === 'foto' ? '<span class="trash-tipo">Foto</span> ' : ''}${describir(p)}<time>${fmtFecha(p.fecha)}</time></div>
+      <button class="btn primary small" data-restore="${p.id}">Recuperar</button>
+    </li>`).join('') : '<li class="notes-empty">La papelera está vacía.</li>')
+    + (faltan.length ? `<li class="trash-item seed"><span class="trash-tipo">Iniciales</span><div class="trash-txt">Faltan referencias iniciales: <b>${faltan.map((r) => r.ref).join(', ')}</b><time>Se recuperan con sus datos; las fotos y notas añadidas no.</time></div><button class="btn primary small" data-seed="1">Recuperar</button></li>` : '');
+}
+async function renderVersiones() {
+  const box = $('#versionList');
+  if (MODE !== 'nube') { box.innerHTML = '<li class="notes-empty">Las versiones anteriores se guardan cuando la página está publicada en Netlify (modo nube).</li>'; return; }
+  box.innerHTML = '<li class="notes-empty">Cargando…</li>';
+  try {
+    const r = await fetch('/api/historial', { headers: { 'x-clave': clave }, cache: 'no-store' });
+    const lista = r.ok ? await r.json() : [];
+    box.innerHTML = lista.length ? lista.map((v) => `<li class="trash-item"><span class="trash-tipo">Versión</span>
+      <div class="trash-txt"><b>${fmtFecha(v.fecha)}</b><time>${v.refs ?? '?'} referencias</time></div>
+      <button class="btn ghost small" data-version="${esc(v.key)}">Volver a esta versión</button></li>`).join('')
+      : '<li class="notes-empty">Aún no hay versiones guardadas. Se crean automáticamente con cada cambio.</li>';
+  } catch { box.innerHTML = '<li class="notes-empty">No se pudieron cargar las versiones.</li>'; }
+}
+$('#trashBtn').addEventListener('click', () => { $('#trashDialog').showModal(); renderPapelera(); renderVersiones(); });
+$('#trashClose').addEventListener('click', () => $('#trashDialog').close());
+$('#trashDialog').addEventListener('click', async (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.restore) { await restaurar(b.dataset.restore); renderPapelera(); }
+  if (b.dataset.seed) {
+    await mutate((s) => { SEED().refs.forEach((r) => { if (!s.refs.some((x) => x.ref === r.ref)) s.refs.push(r); }); }, 'Referencias iniciales recuperadas');
+    renderPapelera();
+  }
+  if (b.dataset.version) {
+    if (!(await confirmar('¿Volver el muestrario completo a esa versión? El estado actual también quedará guardado como versión.'))) return;
+    try {
+      const r = await fetch('/api/historial?k=' + encodeURIComponent(b.dataset.version), { headers: { 'x-clave': clave }, cache: 'no-store' });
+      const v = await r.json(); if (!v?.refs) throw new Error();
+      await mutate((s) => { s.refs = v.refs; }, 'Versión recuperada');
+      renderPapelera(); renderVersiones();
+    } catch { toast('No se pudo recuperar esa versión', true); }
+  }
+});
+
 $('#logoutBtn').addEventListener('click', () => { ss.del('tz-clave'); location.reload(); });
 
 /* ---------------- Acceso ---------------- */
