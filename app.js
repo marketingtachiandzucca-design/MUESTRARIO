@@ -327,26 +327,80 @@ $('#fileInput').addEventListener('change', (e) => {
 
 /* ---------------- Impresión A4 con previsualización ---------------- */
 // Medidas en mm. A4 = 210 × 297. Márgenes de 12 mm.
-const A4 = { w: 210, h: 297, m: 12, texto: 16 };
+const A4 = { w: 210, h: 297, m: 12 };
 const TAMANOS = [[10, '10 %'], [25, '25 %'], [50, '50 %'], [75, '75 %'], [100, 'Hoja completa']];
 const POS_V = [['flex-start', 'Arriba'], ['center', 'Centro'], ['flex-end', 'Abajo']];
 const POS_H = [['flex-start', 'Izquierda'], ['center', 'Centro'], ['flex-end', 'Derecha']];
 const prDefault = { tam: 10, v: 'flex-start', h: 'flex-start' };
 let pr = (() => { try { return { ...prDefault, ...JSON.parse(localStorage.getItem('tz-print') || '{}') }; } catch { return { ...prDefault }; } })();
-const prCtx = { ref: null, colorId: null, ratio: 0.75 };
+const prCtx = { ref: null, colorId: null, ratio: 0.75, src: null };
+
+// Tipografía proporcional al ancho de la foto (mm): legible en pequeño, sin exagerar en grande.
+function prTipo(w) {
+  const fs = Math.min(11, Math.max(4.6, w * 0.075)); // 4,6 mm ≈ 13 pt · 11 mm ≈ 31 pt
+  const lh = fs * 1.2, gap = fs * 0.45;
+  return { fs, lh, gap, texto: 2 * lh + 2 * gap };
+}
+
+// Recorta el fondo sobrante alrededor de la prenda para que el texto quede pegado a ella.
+async function recortarFondo(src) {
+  const im = await cargarImg(src);
+  const W = im.naturalWidth, H = im.naturalHeight;
+  try {
+    const k = Math.min(1, 600 / Math.max(W, H));
+    const cw = Math.max(1, Math.round(W * k)), ch = Math.max(1, Math.round(H * k));
+    const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(im, 0, 0, cw, ch);
+    const d = ctx.getImageData(0, 0, cw, ch).data;
+    const px = (x, y) => { const i = (y * cw + x) * 4; return [d[i], d[i + 1], d[i + 2]]; };
+    const esq = [px(0, 0), px(cw - 1, 0), px(0, ch - 1), px(cw - 1, ch - 1)];
+    const bg = [0, 1, 2].map((j) => esq.reduce((a, e) => a + e[j], 0) / 4);
+    const tol = 22;
+    let x0 = cw, y0 = ch, x1 = -1, y1 = -1;
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+      const i = (y * cw + x) * 4;
+      if (Math.abs(d[i] - bg[0]) > tol || Math.abs(d[i + 1] - bg[1]) > tol || Math.abs(d[i + 2] - bg[2]) > tol) {
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      }
+    }
+    if (x1 < 0) return { url: src, ratio: W / H };
+    const pad = Math.round(Math.max(x1 - x0, y1 - y0) * 0.015);
+    x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(cw - 1, x1 + pad); y1 = Math.min(ch - 1, y1 + pad);
+    const sx = Math.floor(x0 / k), sy = Math.floor(y0 / k);
+    const sw = Math.min(W - sx, Math.ceil((x1 - x0 + 1) / k)), sh = Math.min(H - sy, Math.ceil((y1 - y0 + 1) / k));
+    if (sw > W * 0.97 && sh > H * 0.97) return { url: src, ratio: W / H };
+    const out = document.createElement('canvas'); out.width = sw; out.height = sh;
+    const o = out.getContext('2d'); o.fillStyle = '#fff'; o.fillRect(0, 0, sw, sh);
+    o.drawImage(im, sx, sy, sw, sh, 0, 0, sw, sh);
+    // Lleva el fondo gris claro de la foto a blanco puro (ajuste de niveles suave) para que no se vea un recuadro.
+    if (bg.every((v) => v > 200 && v < 255)) {
+      const f = bg.map((v) => 255 / v);
+      const img = o.getImageData(0, 0, sw, sh); const p = img.data;
+      for (let i = 0; i < p.length; i += 4) { p[i] = Math.min(255, p[i] * f[0]); p[i + 1] = Math.min(255, p[i + 1] * f[1]); p[i + 2] = Math.min(255, p[i + 2] * f[2]); }
+      o.putImageData(img, 0, 0);
+    }
+    const blob = await new Promise((r) => out.toBlob(r, 'image/png'));
+    return { url: URL.createObjectURL(blob), ratio: sw / sh };
+  } catch { return { url: src, ratio: W / H }; }
+}
 
 function prColores(ref) { return ref.colores.filter((c) => c.fotos?.frente); }
 
 // Calcula el tamaño de la foto (mm) para ocupar "tam" % de la hoja, sin salirse del área útil.
 function prMedidas() {
   const r = prCtx.ratio || 0.75;
-  const maxW = A4.w - 2 * A4.m, maxH = A4.h - 2 * A4.m - A4.texto;
-  let w, h;
-  if (pr.tam >= 100) { w = maxW; h = w / r; if (h > maxH) { h = maxH; w = h * r; } }
-  else {
-    const area = (pr.tam / 100) * A4.w * A4.h;
-    w = Math.sqrt(area * r); h = w / r;
-    const k = Math.min(1, maxW / w, maxH / h); w *= k; h *= k;
+  const maxW = A4.w - 2 * A4.m;
+  let w, h, texto = prTipo(70).texto;
+  for (let i = 0; i < 3; i++) {             // el texto depende del ancho: se ajusta en 3 pasadas
+    const maxH = A4.h - 2 * A4.m - texto;
+    if (pr.tam >= 100) { w = maxW; h = w / r; if (h > maxH) { h = maxH; w = h * r; } }
+    else {
+      const area = (pr.tam / 100) * A4.w * A4.h;
+      w = Math.sqrt(area * r); h = w / r;
+      const k = Math.min(1, maxW / w, maxH / h); w *= k; h *= k;
+    }
+    texto = prTipo(w).texto;
   }
   return { w: +w.toFixed(1), h: +h.toFixed(1) };
 }
@@ -354,11 +408,13 @@ function prMedidas() {
 function hojaHTML() {
   const ref = findRef(prCtx.ref); const c = ref && findColor(ref, prCtx.colorId); if (!c) return '';
   const { w, h } = prMedidas();
+  const t = prTipo(w);
+  const txt = `font-size:${t.fs.toFixed(2)}mm;line-height:${t.lh.toFixed(2)}mm`;
   return `<div class="ps-page" style="justify-content:${pr.v};align-items:${pr.h}">
     <div class="ps-block" style="width:${w}mm">
-      <div class="ps-marca">${esc(ref.marca)}</div>
-      <div class="ps-foto" style="width:${w}mm;height:${h}mm"><img src="${esc(c.fotos.frente)}" alt="${esc(ref.ref)}"></div>
-      <div class="ps-modelo">${esc(ref.ref)}</div>
+      <div class="ps-marca" style="${txt};margin-bottom:${t.gap.toFixed(2)}mm">${esc(ref.marca)}</div>
+      <div class="ps-foto" style="width:${w}mm;height:${h}mm"><img src="${esc(prCtx.src || c.fotos.frente)}" alt="${esc(ref.ref)}"></div>
+      <div class="ps-modelo" style="${txt};margin-top:${t.gap.toFixed(2)}mm">${esc(ref.ref)}</div>
     </div>
   </div>`;
 }
@@ -389,9 +445,13 @@ function prRender() {
 
 function prCargarRatio() {
   const ref = findRef(prCtx.ref); const c = findColor(ref, prCtx.colorId);
-  const im = new Image();
-  im.onload = () => { prCtx.ratio = im.naturalWidth / im.naturalHeight || 0.75; prRender(); };
-  im.src = c.fotos.frente;
+  const pedido = (prCtx.pedido = Symbol());
+  if (prCtx.src?.startsWith('blob:')) URL.revokeObjectURL(prCtx.src);
+  prCtx.src = null;
+  recortarFondo(c.fotos.frente).then(({ url, ratio }) => {
+    if (prCtx.pedido !== pedido) return;
+    prCtx.src = url; prCtx.ratio = ratio || 0.75; prRender();
+  }).catch(() => {});
 }
 
 function imprimir(ref) {
@@ -425,7 +485,6 @@ window.addEventListener('afterprint', () => { $('#printSheet').innerHTML = ''; }
 
 /* ---------- Descargar la hoja A4 (misma composición que la impresión) ---------- */
 const DPI = 300, PX_MM = DPI / 25.4; // 2480 × 3508 px
-const PT_MM = 25.4 / 72;
 
 function cargarImg(src) {
   return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
@@ -443,11 +502,10 @@ async function hojaCanvas() {
   const ref = findRef(prCtx.ref); const c = ref && findColor(ref, prCtx.colorId);
   if (!c) throw new Error('Sin foto');
   const fuente = getComputedStyle(document.body).getPropertyValue('--sans') || 'sans-serif';
-  try { await Promise.all([document.fonts.load(`500 40px Jost`), document.fonts.load(`400 40px Jost`)]); } catch {}
-  const im = await cargarImg(c.fotos.frente);
+  try { await Promise.all([document.fonts.load(`600 40px Jost`), document.fonts.load(`500 40px Jost`)]); } catch {}
+  const im = await cargarImg(prCtx.src || c.fotos.frente);
   const { w, h } = prMedidas();
-  const fs = 10 * PT_MM;                  // 10 pt en mm
-  const lh = fs * 1.3, gap = 3;           // igual que en la hoja impresa
+  const { fs, lh, gap } = prTipo(w);       // igual que en la hoja impresa
   const bloqueH = lh + gap + h + gap + lh;
   const area = { x: A4.m, y: A4.m, w: A4.w - 2 * A4.m, h: A4.h - 2 * A4.m };
   const pos = (v, libre) => (v === 'center' ? libre / 2 : v === 'flex-end' ? libre : 0);
@@ -462,10 +520,10 @@ async function hojaCanvas() {
   ctx.scale(PX_MM, PX_MM);
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   ctx.fillStyle = '#000'; ctx.textBaseline = 'middle';
-  ctx.font = `500 ${fs}px ${fuente}`;
+  ctx.font = `600 ${fs}px ${fuente}`;
   textoEspaciado(ctx, ref.marca.toUpperCase(), cx, by + lh / 2, fs * 0.35);
   ctx.drawImage(im, bx, by + lh + gap, w, h);
-  ctx.font = `400 ${fs}px ${fuente}`;
+  ctx.font = `500 ${fs}px ${fuente}`;
   textoEspaciado(ctx, String(ref.ref), cx, by + lh + gap + h + gap + lh / 2, fs * 0.2);
   return { cv, nombre: `${ref.ref}_${slug(ref.marca)}_${slug(c.nombre)}_A4` };
 }
