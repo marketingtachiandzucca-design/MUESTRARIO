@@ -179,6 +179,11 @@
       </div>
       <div class="dlg-actions">
         <button type="button" class="btn ghost" id="prCancel">Cancelar</button>
+        <span class="spacer"></span>
+        <div class="pd-dl">
+          <button type="button" class="btn ghost" id="prDlPdf" title="Descargar la hoja A4 en PDF">Descargar PDF</button>
+          <button type="button" class="btn ghost" id="prDlImg" title="Descargar la hoja A4 como imagen JPG (300 ppp)">JPG</button>
+        </div>
         <button type="button" class="btn primary" id="prGo">Imprimir</button>
       </div>
     </div>
@@ -189,6 +194,7 @@
 
 <div id="toast" class="toast" role="status"></div>
 
+<script src="vendor/jspdf.umd.min.js" defer></script>
 <script src="app.js"></script>
 </body>
 </html>

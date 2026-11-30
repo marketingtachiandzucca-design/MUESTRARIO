@@ -312,7 +312,10 @@ img{display:block;max-width:100%}
 .pd-pos button.on{background:var(--ink);border-color:var(--ink)}
 .pd-pos button.on i{background:#f6f0e4}
 .pd-controls select{height:42px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:#fff;width:100%}
-.pd-controls .dlg-actions{margin-top:auto}
+.pd-controls .dlg-actions{margin-top:auto;flex-wrap:wrap}
+.pd-dl{display:flex;gap:6px}
+.pd-dl .btn{padding:10px 14px}
+.btn[disabled]{opacity:.5;pointer-events:none}
 @media (max-width:760px){
   .pd-wrap{grid-template-columns:1fr}
   .pd-preview{height:52vh}

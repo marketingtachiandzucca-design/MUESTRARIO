@@ -423,6 +423,82 @@ $('#prGo').addEventListener('click', () => {
 });
 window.addEventListener('afterprint', () => { $('#printSheet').innerHTML = ''; });
 
+/* ---------- Descargar la hoja A4 (misma composición que la impresión) ---------- */
+const DPI = 300, PX_MM = DPI / 25.4; // 2480 × 3508 px
+const PT_MM = 25.4 / 72;
+
+function cargarImg(src) {
+  return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
+}
+// Texto centrado con espaciado entre letras (compatible con todos los navegadores)
+function textoEspaciado(ctx, txt, cx, y, espacio) {
+  const chars = [...txt];
+  const anchos = chars.map((ch) => ctx.measureText(ch).width);
+  const total = anchos.reduce((a, b) => a + b, 0) + espacio * (chars.length - 1);
+  let x = cx - total / 2;
+  chars.forEach((ch, i) => { ctx.fillText(ch, x, y); x += anchos[i] + espacio; });
+}
+
+async function hojaCanvas() {
+  const ref = findRef(prCtx.ref); const c = ref && findColor(ref, prCtx.colorId);
+  if (!c) throw new Error('Sin foto');
+  const fuente = getComputedStyle(document.body).getPropertyValue('--sans') || 'sans-serif';
+  try { await Promise.all([document.fonts.load(`500 40px Jost`), document.fonts.load(`400 40px Jost`)]); } catch {}
+  const im = await cargarImg(c.fotos.frente);
+  const { w, h } = prMedidas();
+  const fs = 10 * PT_MM;                  // 10 pt en mm
+  const lh = fs * 1.3, gap = 3;           // igual que en la hoja impresa
+  const bloqueH = lh + gap + h + gap + lh;
+  const area = { x: A4.m, y: A4.m, w: A4.w - 2 * A4.m, h: A4.h - 2 * A4.m };
+  const pos = (v, libre) => (v === 'center' ? libre / 2 : v === 'flex-end' ? libre : 0);
+  const bx = area.x + pos(pr.h, area.w - w);
+  const by = area.y + pos(pr.v, area.h - bloqueH);
+  const cx = bx + w / 2;
+
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(A4.w * PX_MM); cv.height = Math.round(A4.h * PX_MM);
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.scale(PX_MM, PX_MM);
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.fillStyle = '#000'; ctx.textBaseline = 'middle';
+  ctx.font = `500 ${fs}px ${fuente}`;
+  textoEspaciado(ctx, ref.marca.toUpperCase(), cx, by + lh / 2, fs * 0.35);
+  ctx.drawImage(im, bx, by + lh + gap, w, h);
+  ctx.font = `400 ${fs}px ${fuente}`;
+  textoEspaciado(ctx, String(ref.ref), cx, by + lh + gap + h + gap + lh / 2, fs * 0.2);
+  return { cv, nombre: `${ref.ref}_${slug(ref.marca)}_${slug(c.nombre)}_A4` };
+}
+
+function guardarBlob(blob, nombre) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = nombre;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+async function descargarHoja(tipo, btn) {
+  btn.disabled = true; const txt = btn.textContent; btn.textContent = 'Preparando…';
+  try {
+    const { cv, nombre } = await hojaCanvas();
+    if (tipo === 'pdf') {
+      const JsPDF = window.jspdf?.jsPDF;
+      if (!JsPDF) throw new Error('No se pudo cargar el generador de PDF. Revisa la conexión e inténtalo otra vez.');
+      const pdf = new JsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
+      pdf.addImage(cv.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, A4.w, A4.h, undefined, 'FAST');
+      guardarBlob(pdf.output('blob'), nombre + '.pdf');
+    } else {
+      const blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.95));
+      guardarBlob(blob, nombre + '.jpg');
+    }
+    toast('Hoja A4 descargada');
+  } catch (e) {
+    console.error(e); toast(e.message || 'No se pudo descargar la hoja', true);
+  } finally { btn.disabled = false; btn.textContent = txt; }
+}
+$('#prDlPdf').addEventListener('click', (e) => descargarHoja('pdf', e.currentTarget));
+$('#prDlImg').addEventListener('click', (e) => descargarHoja('jpg', e.currentTarget));
+
 /* ---------------- Lightbox ---------------- */
 const lb = { ref: null, color: null, idx: 0 };
 function lbShow() {
