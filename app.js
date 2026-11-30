@@ -597,6 +597,127 @@ function confirmar(texto) {
   });
 }
 
+/* ---------------- Tono automático según el nombre del color ---------------- */
+const TONOS = {
+  'CRUDO': '#efe6d2', 'BLANCO': '#fafaf7', 'BLANCO ROTO': '#f2ede0', 'MARFIL': '#f3ead3', 'NATURAL': '#e9dfc8', 'PERLA': '#e6e2da',
+  'ARENA': '#d8c6a3', 'BEIGE': '#d9c7a7', 'CAMEL': '#c19a6b', 'TOSTADO': '#a67b5b', 'MARRON': '#6b4a35', 'CHOCOLATE': '#4a2f22',
+  'VISON': '#a69283', 'TAUPE': '#8b7d6b', 'KAKI': '#a89f6a', 'TABACO': '#7a5535', 'CANELA': '#a5653a', 'CARAMELO': '#b8763a',
+  'NEGRO': '#1a1a1a', 'GRIS': '#9a9a9a', 'GRIS PERLA': '#c9c9c6', 'GRIS MELANGE': '#a7a7a5', 'GRIS CLARO': '#cfcfcc', 'GRIS OSCURO': '#4a4b4f',
+  'MARENGO': '#3f4146', 'ANTRACITA': '#383a3e', 'PLOMO': '#6e7175', 'PLATA': '#c0c0c0',
+  'MARINO': '#1f2a44', 'AZUL': '#2f5da8', 'AZULINO': '#4a6fc0', 'AZUL REY': '#2448a8', 'AZUL CIELO': '#9cc3e6', 'CELESTE': '#a9cbe3',
+  'AZUL BEBE': '#bcd6ee', 'TURQUESA': '#3fbfbf', 'AGUAMARINA': '#7fd1c3', 'PETROLEO': '#1f5560', 'INDIGO': '#3b3f8c', 'DENIM': '#4a6a8a',
+  'VERDE': '#3e8e4e', 'VERDE BOTELLA': '#1f4d36', 'VERDE MILITAR': '#5b5f3a', 'OLIVA': '#6b6b3a', 'VERDE AGUA': '#a8d8c8', 'MENTA': '#bfe6d0',
+  'PISTACHO': '#b9c98a', 'LIMA': '#c5d65a', 'SALVIA': '#a3b18a', 'ESMERALDA': '#1f8a5b', 'VERDE MANZANA': '#8cc63f', 'MUSGO': '#6f7a3a',
+  'AMARILLO': '#f2cf3a', 'MOSTAZA': '#c9a227', 'OCRE': '#c08a2e', 'LIMON': '#f4e66b', 'VAINILLA': '#f3e5ab', 'MANTEQUILLA': '#f5e4a8',
+  'NARANJA': '#ee7d2e', 'MANDARINA': '#f28c3a', 'CORAL': '#f08070', 'SALMON': '#f4a08a', 'MELOCOTON': '#f6c2a0', 'ALBARICOQUE': '#f3b07a',
+  'TERRACOTA': '#c0603f', 'TEJA': '#b5523b', 'LADRILLO': '#a84b37', 'OXIDO': '#9a4a2a',
+  'ROJO': '#c62828', 'GRANATE': '#7a1f2b', 'BURDEOS': '#6d1a2a', 'CEREZA': '#b0203a', 'FRAMBUESA': '#c2275a', 'FRESA': '#e0475a',
+  'FUCSIA': '#d12a84', 'MAGENTA': '#c2187a', 'ROSA': '#e8b4bc', 'ROSA PALO': '#ebc7c7', 'ROSA CHICLE': '#f27fb0', 'ROSA EMPOLVADO': '#d9a9a0',
+  'ROSA BEBE': '#f4cdd6', 'NUDE': '#e3bfa8', 'MAQUILLAJE': '#e3bfa8', 'BLUSH': '#f0c4c0',
+  'LILA': '#c8a8d8', 'LAVANDA': '#b9a6d6', 'MALVA': '#b48ba8', 'MORADO': '#6b3a8c', 'VIOLETA': '#7a4fb0', 'BERENJENA': '#4a2440', 'CIRUELA': '#6e2f55',
+  'DORADO': '#c8a24a', 'COBRE': '#b06a3b', 'BRONCE': '#9c7a3c', 'MULTICOLOR': '#c8a96a',
+};
+const SINONIMOS = {
+  'AZUL MARINO': 'MARINO', 'NAVY': 'MARINO', 'CAFE': 'MARRON', 'CHOCOLATE OSCURO': 'CHOCOLATE', 'DURAZNO': 'MELOCOTON', 'VINO': 'BURDEOS',
+  'HUESO': 'BLANCO ROTO', 'OFF WHITE': 'BLANCO ROTO', 'ECRU': 'CRUDO', 'CRUDA': 'CRUDO', 'BLACK': 'NEGRO', 'WHITE': 'BLANCO', 'CAQUI': 'KAKI',
+  'KHAKI': 'KAKI', 'AZUL CELESTE': 'CELESTE', 'ROYAL': 'AZUL REY', 'AZUL ROYAL': 'AZUL REY', 'BORDO': 'BURDEOS', 'BORDÓ': 'BURDEOS', 'GUINDA': 'BURDEOS',
+  'CHAMPAN': 'VAINILLA', 'CHAMPAGNE': 'VAINILLA', 'PALO ROSA': 'ROSA PALO', 'PURPURA': 'MORADO', 'VERDE OLIVA': 'OLIVA', 'TOPO': 'TAUPE',
+  'CAMELLO': 'CAMEL', 'MELANGE': 'GRIS MELANGE', 'JASPE': 'GRIS MELANGE', 'ORO': 'DORADO', 'PLATEADO': 'PLATA', 'VERDE MENTA': 'MENTA',
+  'VERDE PISTACHO': 'PISTACHO', 'VERDE LIMA': 'LIMA', 'AMARILLO MOSTAZA': 'MOSTAZA', 'MULTI': 'MULTICOLOR',
+};
+const MODIFICADORES = { CLARO: 'claro', CLARA: 'claro', OSCURO: 'oscuro', OSCURA: 'oscuro', PASTEL: 'pastel', SUAVE: 'pastel', INTENSO: 'intenso', INTENSA: 'intenso', FUERTE: 'intenso', VIVO: 'intenso' };
+const normColor = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+function lev(a, b) {
+  const m = a.length, n = b.length; if (!m || !n) return m + n;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[n];
+}
+function mezclar(hex, con, t) {
+  const a = hex.match(/\w\w/g).map((x) => parseInt(x, 16)), b = con.match(/\w\w/g).map((x) => parseInt(x, 16));
+  return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, '0')).join('');
+}
+const claveTono = (k) => SINONIMOS[k] || (TONOS[k] ? k : null);
+
+// Devuelve el tono más parecido al nombre escrito: { hex, base, exacto } o null.
+function tonoPorNombre(texto) {
+  const n = normColor(texto); if (!n) return null;
+  const directo = claveTono(n); if (directo) return { hex: TONOS[directo], base: directo, exacto: true };
+  const palabras = n.split(' ');
+  const mods = palabras.filter((p) => MODIFICADORES[p]).map((p) => MODIFICADORES[p]);
+  const base = palabras.filter((p) => !MODIFICADORES[p]).join(' ');
+  let clave = base && claveTono(base);
+  if (!clave && base) {
+    // frase conocida contenida en lo escrito (la más larga), p. ej. "BOBA AZUL MARINO" → MARINO
+    const todas = [...Object.keys(SINONIMOS), ...Object.keys(TONOS)].sort((a, b) => b.length - a.length);
+    const hallada = todas.find((k) => (' ' + base + ' ').includes(' ' + k + ' '));
+    if (hallada) clave = claveTono(hallada);
+  }
+  if (!clave && base) {
+    // parecido por escritura (errores de tecleo), palabra a palabra
+    let mejor = null, mejorD = 1;
+    for (const k of [...Object.keys(TONOS), ...Object.keys(SINONIMOS)]) {
+      const cands = [base, ...base.split(' ')];
+      for (const c of cands) {
+        if (c.length < 3) continue;
+        const d = lev(c, k) / Math.max(c.length, k.length);
+        if (d < mejorD) { mejorD = d; mejor = k; }
+      }
+    }
+    if (mejor && mejorD <= 0.34) clave = claveTono(mejor);
+  }
+  if (!clave) {
+    if (mods.length && !base) return null;
+    return null;
+  }
+  let hex = TONOS[clave];
+  for (const m of mods) {
+    if (m === 'claro') hex = mezclar(hex, '#ffffff', 0.35);
+    if (m === 'oscuro') hex = mezclar(hex, '#000000', 0.3);
+    if (m === 'pastel') hex = mezclar(hex, '#ffffff', 0.5);
+    if (m === 'intenso') hex = mezclar(hex, '#000000', 0.12);
+  }
+  return { hex, base: clave + (mods.length ? ' ' + mods.join(' ').toUpperCase() : ''), exacto: false };
+}
+
+function sugerencias(texto, max = 8) {
+  const n = normColor(texto); if (!n) return [];
+  const keys = Object.keys(TONOS);
+  const empieza = keys.filter((k) => k.startsWith(n) || k.split(' ').some((w) => w.startsWith(n)));
+  const contiene = keys.filter((k) => !empieza.includes(k) && k.includes(n));
+  return [...empieza, ...contiene].slice(0, max);
+}
+
+// Conecta un campo de nombre con su selector de tono.
+function conectarTono(form, campoNombre) {
+  const caja = document.querySelector(`[data-tono-for="${form.id}"]`);
+  const nombre = form[campoNombre], hex = form.hex;
+  caja.innerHTML = '<div class="tono-info"></div><div class="tono-sug"></div>';
+  const info = caja.querySelector('.tono-info'), sug = caja.querySelector('.tono-sug');
+  const pintar = (auto) => {
+    const t = tonoPorNombre(nombre.value);
+    if (t && auto) hex.value = t.hex;
+    if (!nombre.value.trim()) { info.className = 'tono-info no'; info.textContent = 'Escribe el nombre y se elegirá el tono más parecido.'; }
+    else if (t) { info.className = 'tono-info'; info.innerHTML = `<span class="sw" style="background:${t.hex}"></span>Tono más parecido: <b>${esc(t.base)}</b>`; }
+    else { info.className = 'tono-info no'; info.textContent = 'Color no reconocido: elige el tono a mano.'; }
+    const lista = sugerencias(nombre.value).filter((k) => k !== normColor(nombre.value));
+    sug.innerHTML = lista.map((k) => `<button type="button" data-k="${k}"><span class="sw" style="background:${TONOS[k]}"></span>${k}</button>`).join('');
+  };
+  nombre.addEventListener('input', () => pintar(true));
+  sug.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-k]'); if (!b) return;
+    nombre.value = b.dataset.k; hex.value = TONOS[b.dataset.k]; pintar(false); nombre.focus();
+  });
+  return { refrescar: () => pintar(false) };
+}
+const tonoColor = conectarTono($('#colorForm'), 'nombre');
+const tonoRef = conectarTono($('#refForm'), 'color');
+
 let refEditId = null;
 function abrirRef(ref, galga) {
   const f = $('#refForm'); f.reset(); refEditId = ref?.id || null;
@@ -605,6 +726,7 @@ function abrirRef(ref, galga) {
   f.color.required = !ref;
   if (ref) ['ref', 'nombre', 'marca', 'galga', 'carta', 'composicion'].forEach((k) => (f[k].value = ref[k] || ''));
   else if (galga) f.galga.value = galga;
+  tonoRef.refrescar();
   $('#refDialog').returnValue = ''; $('#refDialog').showModal();
 }
 $('#refDialog').addEventListener('close', () => {
@@ -631,6 +753,7 @@ function abrirColor(ref, color) {
   $('#colorDialogTitle').textContent = color ? `Editar color · ${ref.ref}` : `Nuevo color · ${ref.ref}`;
   $('#colorDeleteBtn').hidden = !color || ref.colores.length < 2;
   if (color) { f.nombre.value = color.nombre; f.hex.value = color.hex; }
+  tonoColor.refrescar();
   $('#colorDialog').returnValue = ''; $('#colorDialog').showModal();
 }
 $('#colorDialog').addEventListener('close', async () => {

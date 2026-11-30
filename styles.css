@@ -330,3 +330,13 @@ img{display:block;max-width:100%}
   .print-sheet{display:block!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .ps-page{page-break-after:avoid;break-after:avoid}
 }
+
+/* ===== Tono sugerido por nombre ===== */
+.tono-box{display:flex;flex-direction:column;gap:8px;margin-top:-4px}
+.tono-info{font-size:12px;color:var(--ink-2);display:flex;align-items:center;gap:8px;min-height:18px}
+.tono-info .sw{width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15);flex:none}
+.tono-info.no{color:var(--muted);font-style:italic}
+.tono-sug{display:flex;flex-wrap:wrap;gap:6px}
+.tono-sug button{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 10px 4px 4px;font-size:11px;letter-spacing:.08em;cursor:pointer;color:var(--ink-2)}
+.tono-sug button:hover{border-color:var(--ink-2);color:var(--ink)}
+.tono-sug button .sw{width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
