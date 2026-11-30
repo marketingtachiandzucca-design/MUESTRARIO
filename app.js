@@ -1,0 +1,663 @@
+/* =========================================================
+   MUESTRARIO · TACHI & ZUCCA · PRIMAVERA VERANO 2027
+   ========================================================= */
+(() => {
+'use strict';
+
+// SHA-256 de la contraseña de acceso. La contraseña no se guarda en texto plano.
+const CLAVE_HASH = '541f9438bf8df592c18245d8e35d1ad24e88cca6ed287c35ee3e08ffe713f83c';
+const GALGAS = ['12', '8', '5', '3'];
+const VISTAS = [['frente', 'Frente'], ['espalda', 'Espalda'], ['detalle', 'Detalle']];
+
+const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+const SEED = () => ({
+  version: 1,
+  refs: [
+    { id: 'r27310', ref: '27310', nombre: 'BOBA POMPÓN LISA', marca: 'ZUCCA', galga: '3', carta: 'C-1', composicion: '100% ACRÍLICO',
+      colores: [{ id: 'c-crudo', nombre: 'CRUDO', hex: '#efe6d2',
+        fotos: { frente: 'img/27310-crudo-frente.webp', espalda: 'img/27310-crudo-espalda.webp', detalle: 'img/27310-crudo-detalle.webp' } }], notas: [] },
+    { id: 'r27320', ref: '27320', nombre: 'BOBA POMPÓN MULTICOLOR', marca: 'ZUCCA', galga: '3', carta: 'C-1', composicion: '85% ACRÍLICO · 15% POLIAMIDA',
+      colores: [{ id: 'c-marino', nombre: 'MARINO', hex: '#1f2a44', fotos: {} }], notas: [] },
+    { id: 'r27330', ref: '27330', nombre: 'BOBA ONDAS + CALADOS', marca: 'TACHI', galga: '3', carta: 'C-1', composicion: '100% ACRÍLICO',
+      colores: [{ id: 'c-pistacho', nombre: 'PISTACHO', hex: '#b9c98a', fotos: {} }], notas: [] },
+    { id: 'r27340', ref: '27340', nombre: 'CHAQ. ONDAS LENTEJUELAS', marca: 'ZUCCA', galga: '3', carta: 'C-7', composicion: '60% ACRÍLICO · 30% ALGODÓN · 10% POLIAMIDA',
+      colores: [{ id: 'c-rosa', nombre: 'ROSA', hex: '#e8b4bc', fotos: {} }], notas: [] },
+    { id: 'r27350', ref: '27350', nombre: 'BOBA M/RANGLAN ONDAS + CALADOS', marca: 'TACHI', galga: '3', carta: 'C-1', composicion: '100% ACRÍLICO',
+      colores: [{ id: 'c-celeste', nombre: 'CELESTE', hex: '#a9cbe3', fotos: {} }], notas: [] },
+  ],
+});
+
+/* ---------------- Utilidades ---------------- */
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtFecha = (iso) => new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const ss = { get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { sessionStorage.setItem(k, v); } catch {} }, del: (k) => { try { sessionStorage.removeItem(k); } catch {} } };
+
+async function sha256(txt) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+let toastT;
+function toast(msg, err = false) {
+  const t = $('#toast');
+  t.textContent = msg; t.classList.toggle('err', err); t.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+const ICON = {
+  up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>',
+  down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>',
+  zoom: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M11 8v6M8 11h6"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
+  img: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-8 8"/></svg>',
+  print: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="1.5"/><path d="M7 14h10v7H7z"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/></svg>',
+};
+
+/* ---------------- Almacenamiento ----------------
+   Modo "nube": funciones de Netlify + Netlify Blobs (compartido entre todos los equipos).
+   Modo "local": IndexedDB del navegador (si la nube no está disponible). */
+let MODE = 'local';
+let clave = '';
+let state = null;
+
+const idb = {
+  db: null,
+  open() {
+    if (this.db) return Promise.resolve(this.db);
+    return new Promise((res, rej) => {
+      const r = indexedDB.open('muestrario-tz', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => res((this.db = r.result));
+      r.onerror = () => rej(r.error);
+    });
+  },
+  async get(k) { const db = await this.open(); return new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); },
+  async set(k, v) { const db = await this.open(); return new Promise((res, rej) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); }); },
+};
+
+const Store = {
+  async load() {
+    try {
+      const r = await fetch('/api/data', { headers: { 'x-clave': clave }, cache: 'no-store' });
+      if (r.ok && (r.headers.get('content-type') || '').includes('json')) { MODE = 'nube'; return await r.json(); }
+    } catch {}
+    MODE = 'local';
+    try { return await idb.get('estado'); } catch { return null; }
+  },
+  async save(s) {
+    if (MODE === 'nube') {
+      const r = await fetch('/api/data', { method: 'PUT', headers: { 'content-type': 'application/json', 'x-clave': clave }, body: JSON.stringify(s) });
+      if (!r.ok) throw new Error('No se pudo guardar en la nube (' + r.status + ')');
+    } else {
+      await idb.set('estado', s);
+    }
+  },
+  async latest() {
+    if (MODE !== 'nube') return state;
+    const r = await fetch('/api/data', { headers: { 'x-clave': clave }, cache: 'no-store' });
+    return r.ok ? (await r.json()) || state : state;
+  },
+  async uploadFoto(blob) {
+    if (MODE === 'nube') {
+      const r = await fetch('/api/foto', { method: 'POST', headers: { 'content-type': blob.type || 'image/jpeg', 'x-clave': clave }, body: blob });
+      if (!r.ok) throw new Error('No se pudo subir la foto (' + r.status + ')');
+      return (await r.json()).url;
+    }
+    return await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
+  },
+};
+
+// Aplica un cambio sobre la versión más reciente y guarda.
+let saving = Promise.resolve();
+function mutate(fn, okMsg) {
+  saving = saving.then(async () => {
+    try {
+      const latest = await Store.latest();
+      if (latest && latest.refs) state = latest;
+      fn(state);
+      await Store.save(state);
+      render();
+      if (okMsg) toast(okMsg);
+    } catch (e) {
+      console.error(e); toast(e.message || 'Error al guardar', true);
+    }
+  });
+  return saving;
+}
+
+const findRef = (id) => state.refs.find((r) => r.id === id);
+const findColor = (ref, cid) => ref.colores.find((c) => c.id === cid);
+
+/* ---------------- Estado de la interfaz ---------------- */
+const ui = { galga: 'todas', marca: 'todas', q: '', color: {}, vista: {}, drafts: {} };
+const curColor = (ref) => {
+  const sel = ui.color[ref.id];
+  if (sel === 'all' && ref.colores.length) return 'all';
+  return findColor(ref, sel) ? sel : ref.colores[0]?.id;
+};
+const curVista = (ref) => ui.vista[ref.id] || 'frente';
+
+/* ---------------- Render ---------------- */
+function refMatches(r) {
+  if (ui.marca !== 'todas' && r.marca !== ui.marca) return false;
+  if (!ui.q) return true;
+  const hay = [r.ref, r.nombre, r.marca, r.carta, r.composicion, ...r.colores.map((c) => c.nombre)].join(' ').toLowerCase();
+  return ui.q.split(/\s+/).every((w) => hay.includes(w));
+}
+
+function renderTabs() {
+  const visibles = state.refs.filter(refMatches);
+  const count = (g) => visibles.filter((r) => r.galga === g).length;
+  const tabs = [['todas', 'Todas', visibles.length], ...GALGAS.map((g) => [g, 'Galga ' + g, count(g)])];
+  $('#galgaTabs').innerHTML = tabs.map(([k, l, n]) =>
+    `<button role="tab" data-galga="${k}" class="${ui.galga === k ? 'on' : ''}" aria-selected="${ui.galga === k}">${l}<span class="n">${n}</span></button>`).join('');
+}
+
+function stageHTML(ref) {
+  const cid = curColor(ref);
+  if (cid === 'all') {
+    const v = curVista(ref);
+    return `<div class="allgrid">${ref.colores.map((c) => {
+      const src = c.fotos?.[v];
+      return `<figure data-act="pick-color" data-color="${c.id}">
+        <div class="ph">${src ? `<img src="${esc(src)}" alt="${esc(ref.ref + ' ' + c.nombre)}" loading="lazy">` : 'Sin foto'}</div>
+        <figcaption><span class="sw" style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${esc(c.hex)};box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)"></span>${esc(c.nombre)}</figcaption>
+      </figure>`;
+    }).join('')}</div>`;
+  }
+  const color = findColor(ref, cid);
+  const v = curVista(ref);
+  const vistaLabel = VISTAS.find((x) => x[0] === v)[1];
+  const src = color?.fotos?.[v];
+  const stage = src
+    ? `<div class="stage" data-drop data-color="${cid}" data-vista="${v}">
+        <img src="${esc(src)}" alt="${esc(`${ref.ref} ${ref.nombre} · ${color.nombre} · ${vistaLabel}`)}" data-act="zoom">
+        <span class="stage-label">${vistaLabel} · ${esc(color.nombre)}</span>
+        <div class="stage-tools">
+          <button class="icon-btn" data-act="upload" data-color="${cid}" data-vista="${v}" title="Reemplazar foto">${ICON.up}</button>
+          <button class="icon-btn" data-act="download" data-color="${cid}" data-vista="${v}" title="Descargar foto">${ICON.down}</button>
+          <button class="icon-btn" data-act="zoom" title="Ampliar">${ICON.zoom}</button>
+          <button class="icon-btn" data-act="del-foto" data-color="${cid}" data-vista="${v}" title="Quitar foto">${ICON.trash}</button>
+        </div>
+      </div>`
+    : `<div class="stage" data-drop data-color="${cid}" data-vista="${v}">
+        <div class="placeholder" data-act="upload" data-color="${cid}" data-vista="${v}">
+          ${ICON.up}<strong>Subir foto · ${vistaLabel}</strong><small>Haz clic o arrastra una imagen aquí</small>
+        </div>
+      </div>`;
+  const views = `<div class="views">${VISTAS.map(([k, l]) => {
+    const s = color?.fotos?.[k];
+    return `<button class="view ${k === v ? 'on' : ''}" data-act="vista" data-vista="${k}">
+      <div class="thumb">${s ? `<img src="${esc(s)}" alt="" loading="lazy">` : ICON.img}</div><span>${l}</span></button>`;
+  }).join('')}</div>`;
+  return stage + views;
+}
+
+function refHTML(ref) {
+  const cid = curColor(ref);
+  const color = cid !== 'all' ? findColor(ref, cid) : null;
+  const chips = ref.colores.map((c) =>
+    `<button class="chip ${c.id === cid ? 'on' : ''}" data-act="pick-color" data-color="${c.id}" title="Ver en ${esc(c.nombre)}">
+       <span class="sw" style="background:${esc(c.hex)}"></span>${esc(c.nombre)}${c.id === cid ? `<span class="edit" data-act="edit-color" data-color="${c.id}" title="Editar color">✎</span>` : ''}
+     </button>`).join('');
+  const notas = [...(ref.notas || [])].sort((a, b) => b.fecha.localeCompare(a.fecha));
+  return `<article class="ref" data-id="${ref.id}">
+    <div class="ref-media">${stageHTML(ref)}</div>
+    <div class="ref-info">
+      <div class="ref-top">
+        <div class="ref-num">Referencia<b>${esc(ref.ref)}</b></div>
+        <span class="brand-tag ${esc(ref.marca)}">${esc(ref.marca)}</span>
+      </div>
+      <h3 class="ref-name">${esc(ref.nombre)}</h3>
+      <dl class="specs">
+        <dt>Galga</dt><dd>${esc(ref.galga)}</dd>
+        <dt>Carta</dt><dd>${esc(ref.carta || '—')}</dd>
+        <dt>Composición</dt><dd>${esc(ref.composicion || '—')}</dd>
+        <dt>Color</dt><dd>${cid === 'all' ? `Todos (${ref.colores.length})` : esc(color?.nombre || '—')}</dd>
+      </dl>
+      <div>
+        <div class="label">Colores disponibles</div>
+        <div class="colors">
+          ${chips}
+          ${ref.colores.length > 1 ? `<button class="chip all ${cid === 'all' ? 'on' : ''}" data-act="pick-color" data-color="all">Ver todos</button>` : ''}
+          <button class="chip add" data-act="add-color">+ Color</button>
+        </div>
+      </div>
+      <div class="ref-actions">
+        ${cid !== 'all' ? `<button class="btn ghost small" data-act="download-all">${ICON.down} Descargar fotos</button>` : ''}
+        <button class="btn ghost small" data-act="print">${ICON.print} Imprimir A4</button>
+        <button class="btn ghost small" data-act="edit-ref">${ICON.edit} Editar</button>
+        <button class="btn danger ghost small" data-act="del-ref">${ICON.trash} Eliminar</button>
+      </div>
+    </div>
+    <aside class="ref-notes">
+      <div class="notes-head"><h4>Notas</h4><span>${notas.length} ${notas.length === 1 ? 'nota' : 'notas'}</span></div>
+      <div class="note-input">
+        <textarea data-note-input placeholder="Escribe una nota para la ref. ${esc(ref.ref)}…">${esc(ui.drafts[ref.id] || '')}</textarea>
+        <div class="row"><button class="btn primary small" data-act="add-note">Guardar nota</button></div>
+      </div>
+      ${notas.length ? `<ul class="notes-list">${notas.map((n) => `
+        <li class="note"><p>${esc(n.texto)}</p><time datetime="${esc(n.fecha)}">${fmtFecha(n.fecha)}</time>
+          <button class="del" data-act="del-note" data-note="${n.id}" title="Borrar nota" aria-label="Borrar nota">×</button></li>`).join('')}</ul>`
+        : '<p class="notes-empty">Aún no hay notas.</p>'}
+    </aside>
+  </article>`;
+}
+
+function render() {
+  if (!state) return;
+  renderTabs();
+  const galgas = ui.galga === 'todas' ? GALGAS : [ui.galga];
+  const html = galgas.map((g) => {
+    const refs = state.refs.filter((r) => r.galga === g && refMatches(r)).sort((a, b) => a.ref.localeCompare(b.ref, 'es', { numeric: true }));
+    const body = refs.length ? refs.map(refHTML).join('')
+      : `<div class="empty">${ui.q || ui.marca !== 'todas' ? 'Sin resultados en esta galga.' : 'Todavía no hay referencias en galga ' + g + '.'}
+         ${ui.q ? '' : `<br><button class="btn ghost small" data-act="add-ref" data-galga="${g}">+ Agregar referencia</button>`}</div>`;
+    return `<section class="galga-section${refs.length ? "" : " vacia"}" id="galga-${g}">
+      <div class="galga-head"><h3>Galga <em>${g}</em></h3><span>${refs.length} ${refs.length === 1 ? 'referencia' : 'referencias'}</span></div>
+      ${body}</section>`;
+  }).join('');
+  // conservar foco/cursor de un textarea de notas al re-renderizar
+  const act = document.activeElement;
+  const focusId = act?.matches?.('[data-note-input]') ? act.closest('.ref')?.dataset.id : null;
+  const caret = focusId ? act.selectionStart : 0;
+  $('#catalog').innerHTML = html;
+  if (focusId) { const ta = $(`.ref[data-id="${focusId}"] [data-note-input]`); if (ta) { ta.focus(); ta.setSelectionRange(caret, caret); } }
+  const b = $('#syncBadge');
+  b.className = 'sync-badge ' + MODE;
+  b.innerHTML = MODE === 'nube' ? '<span>Guardado en la nube</span>' : '<span>Guardado en este dispositivo</span>';
+  b.title = MODE === 'nube' ? 'Los cambios se comparten con todos los que entran al muestrario.' : 'Los cambios se guardan sólo en este navegador.';
+}
+
+/* ---------------- Fotos ---------------- */
+async function prepararImagen(file) {
+  try {
+    const bmp = await createImageBitmap(file);
+    const max = 2000;
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(bmp, 0, 0, c.width, c.height);
+    return await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.88));
+  } catch {
+    if (file.size > 5.5 * 1024 * 1024) throw new Error('Formato no compatible o imagen demasiado grande');
+    return file;
+  }
+}
+
+async function subirFoto(file, refId, colorId, vista) {
+  if (!file || !file.type.startsWith('image/')) { toast('Selecciona un archivo de imagen', true); return; }
+  const stage = $(`.ref[data-id="${refId}"] .stage`);
+  stage?.classList.add('uploading');
+  try {
+    const blob = await prepararImagen(file);
+    const url = await Store.uploadFoto(blob);
+    await mutate((s) => {
+      const r = s.refs.find((x) => x.id === refId); const c = r && findColor(r, colorId);
+      if (c) { c.fotos = c.fotos || {}; c.fotos[vista] = url; }
+    }, 'Foto guardada');
+  } catch (e) {
+    console.error(e); toast(e.message || 'No se pudo subir la foto', true);
+  } finally { stage?.classList.remove('uploading'); }
+}
+
+const slug = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase();
+async function descargar(url, nombre) {
+  try {
+    const r = await fetch(url); const b = await r.blob();
+    const ext = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' })[b.type] || 'jpg';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b); a.download = `${nombre}.${ext}`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  } catch { toast('No se pudo descargar', true); }
+}
+const nombreArchivo = (ref, color, vista) => `${ref.ref}_${slug(ref.nombre)}_${slug(color.nombre)}_${vista}`;
+
+let uploadTarget = null;
+$('#fileInput').addEventListener('change', (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (f && uploadTarget) subirFoto(f, ...uploadTarget);
+});
+
+/* ---------------- Impresión A4 con previsualización ---------------- */
+// Medidas en mm. A4 = 210 × 297. Márgenes de 12 mm.
+const A4 = { w: 210, h: 297, m: 12, texto: 16 };
+const TAMANOS = [[10, '10 %'], [25, '25 %'], [50, '50 %'], [75, '75 %'], [100, 'Hoja completa']];
+const POS_V = [['flex-start', 'Arriba'], ['center', 'Centro'], ['flex-end', 'Abajo']];
+const POS_H = [['flex-start', 'Izquierda'], ['center', 'Centro'], ['flex-end', 'Derecha']];
+const prDefault = { tam: 10, v: 'flex-start', h: 'flex-start' };
+let pr = (() => { try { return { ...prDefault, ...JSON.parse(localStorage.getItem('tz-print') || '{}') }; } catch { return { ...prDefault }; } })();
+const prCtx = { ref: null, colorId: null, ratio: 0.75 };
+
+function prColores(ref) { return ref.colores.filter((c) => c.fotos?.frente); }
+
+// Calcula el tamaño de la foto (mm) para ocupar "tam" % de la hoja, sin salirse del área útil.
+function prMedidas() {
+  const r = prCtx.ratio || 0.75;
+  const maxW = A4.w - 2 * A4.m, maxH = A4.h - 2 * A4.m - A4.texto;
+  let w, h;
+  if (pr.tam >= 100) { w = maxW; h = w / r; if (h > maxH) { h = maxH; w = h * r; } }
+  else {
+    const area = (pr.tam / 100) * A4.w * A4.h;
+    w = Math.sqrt(area * r); h = w / r;
+    const k = Math.min(1, maxW / w, maxH / h); w *= k; h *= k;
+  }
+  return { w: +w.toFixed(1), h: +h.toFixed(1) };
+}
+
+function hojaHTML() {
+  const ref = findRef(prCtx.ref); const c = ref && findColor(ref, prCtx.colorId); if (!c) return '';
+  const { w, h } = prMedidas();
+  return `<div class="ps-page" style="justify-content:${pr.v};align-items:${pr.h}">
+    <div class="ps-block" style="width:${w}mm">
+      <div class="ps-marca">${esc(ref.marca)}</div>
+      <div class="ps-foto" style="width:${w}mm;height:${h}mm"><img src="${esc(c.fotos.frente)}" alt="${esc(ref.ref)}"></div>
+      <div class="ps-modelo">${esc(ref.ref)}</div>
+    </div>
+  </div>`;
+}
+
+function prRender() {
+  const ref = findRef(prCtx.ref);
+  const prev = $('#printPreview');
+  prev.innerHTML = hojaHTML();
+  // escala la hoja (en mm) para que quepa en el recuadro de previsualización
+  const pxPorMm = 96 / 25.4;
+  const caja = $('#printPreviewBox');
+  const k = Math.min((caja.clientWidth - 48) / (A4.w * pxPorMm), (caja.clientHeight - 48) / (A4.h * pxPorMm));
+  prev.style.transform = `scale(${k})`;
+  prev.style.width = A4.w + 'mm'; prev.style.height = A4.h + 'mm';
+  caja.style.setProperty('--pw', A4.w * pxPorMm * k + 'px');
+  caja.style.setProperty('--ph', A4.h * pxPorMm * k + 'px');
+  const { w, h } = prMedidas();
+  $('#prInfo').textContent = `Foto: ${Math.round(w)} × ${Math.round(h)} mm`;
+  $('#prTam').innerHTML = TAMANOS.map(([v, l]) => `<button type="button" data-tam="${v}" class="${pr.tam === v ? 'on' : ''}">${l}</button>`).join('');
+  $('#prRange').value = pr.tam; $('#prRangeVal').textContent = pr.tam >= 100 ? 'Hoja completa' : pr.tam + ' %';
+  $('#prPos').innerHTML = POS_V.map(([v, lv]) => POS_H.map(([hh, lh]) =>
+    `<button type="button" data-v="${v}" data-h="${hh}" class="${pr.v === v && pr.h === hh ? 'on' : ''}" title="${lv} · ${lh}" aria-label="${lv} ${lh}"><i></i></button>`).join('')).join('');
+  const cols = prColores(ref);
+  $('#prColorWrap').hidden = cols.length < 2;
+  $('#prColor').innerHTML = cols.map((c) => `<option value="${c.id}" ${c.id === prCtx.colorId ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('');
+  try { localStorage.setItem('tz-print', JSON.stringify(pr)); } catch {}
+}
+
+function prCargarRatio() {
+  const ref = findRef(prCtx.ref); const c = findColor(ref, prCtx.colorId);
+  const im = new Image();
+  im.onload = () => { prCtx.ratio = im.naturalWidth / im.naturalHeight || 0.75; prRender(); };
+  im.src = c.fotos.frente;
+}
+
+function imprimir(ref) {
+  const cols = prColores(ref);
+  if (!cols.length) { toast('Esta referencia no tiene foto frontal', true); return; }
+  const sel = curColor(ref);
+  prCtx.ref = ref.id;
+  prCtx.colorId = cols.find((c) => c.id === sel)?.id || cols[0].id;
+  $('#printTitle').textContent = `Imprimir · Ref. ${ref.ref}`;
+  $('#printDialog').showModal();
+  prRender(); prCargarRatio();
+}
+
+$('#prTam').addEventListener('click', (e) => { const b = e.target.closest('[data-tam]'); if (b) { pr.tam = +b.dataset.tam; prRender(); } });
+$('#prRange').addEventListener('input', (e) => { pr.tam = +e.target.value; prRender(); });
+$('#prPos').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { pr.v = b.dataset.v; pr.h = b.dataset.h; prRender(); } });
+$('#prColor').addEventListener('change', (e) => { prCtx.colorId = e.target.value; prCargarRatio(); });
+$('#prCancel').addEventListener('click', () => $('#printDialog').close());
+window.addEventListener('resize', () => { if ($('#printDialog').open) prRender(); });
+$('#prGo').addEventListener('click', () => {
+  const hoja = $('#printSheet');
+  hoja.innerHTML = hojaHTML();
+  const img = hoja.querySelector('img');
+  $('#printDialog').close();
+  let hecho = false;
+  const lanzar = () => { if (hecho) return; hecho = true; requestAnimationFrame(() => setTimeout(() => window.print(), 60)); };
+  if (img.complete && img.naturalWidth) lanzar();
+  else { img.onload = () => (img.decode ? img.decode().catch(() => {}).then(lanzar) : lanzar()); img.onerror = () => toast('No se pudo cargar la foto', true); }
+});
+window.addEventListener('afterprint', () => { $('#printSheet').innerHTML = ''; });
+
+/* ---------------- Lightbox ---------------- */
+const lb = { ref: null, color: null, idx: 0 };
+function lbShow() {
+  const ref = findRef(lb.ref); const c = ref && findColor(ref, lb.color); if (!c) return;
+  const disponibles = VISTAS.filter(([k]) => c.fotos?.[k]);
+  if (!disponibles.length) return;
+  lb.idx = (lb.idx + disponibles.length) % disponibles.length;
+  const [k, l] = disponibles[lb.idx];
+  $('#lbImg').src = c.fotos[k];
+  $('#lbImg').alt = `${ref.ref} ${ref.nombre} ${c.nombre} ${l}`;
+  $('#lbCap').textContent = `Ref. ${ref.ref} · ${ref.nombre} · ${c.nombre} · ${l}`;
+  $('#lbDownload').onclick = () => descargar(c.fotos[k], nombreArchivo(ref, c, k));
+  const multi = disponibles.length > 1;
+  document.querySelectorAll('.lb-nav').forEach((b) => (b.hidden = !multi));
+}
+function lbOpen(ref, colorId, vista) {
+  const c = findColor(ref, colorId);
+  lb.ref = ref.id; lb.color = colorId;
+  lb.idx = Math.max(0, VISTAS.filter(([k]) => c.fotos?.[k]).findIndex(([k]) => k === vista));
+  lbShow(); $('#lightbox').showModal();
+}
+$('.lb-close').onclick = () => $('#lightbox').close();
+$('.lb-prev').onclick = () => { lb.idx--; lbShow(); };
+$('.lb-next').onclick = () => { lb.idx++; lbShow(); };
+$('#lightbox').addEventListener('click', (e) => { if (e.target.id === 'lightbox') $('#lightbox').close(); });
+document.addEventListener('keydown', (e) => {
+  if (!$('#lightbox').open) return;
+  if (e.key === 'ArrowLeft') { lb.idx--; lbShow(); }
+  if (e.key === 'ArrowRight') { lb.idx++; lbShow(); }
+});
+
+/* ---------------- Diálogos ---------------- */
+function confirmar(texto) {
+  return new Promise((res) => {
+    const d = $('#confirmDialog'); $('#confirmText').textContent = texto;
+    d.returnValue = ''; d.showModal();
+    d.addEventListener('close', () => res(d.returnValue === 'ok'), { once: true });
+  });
+}
+
+let refEditId = null;
+function abrirRef(ref, galga) {
+  const f = $('#refForm'); f.reset(); refEditId = ref?.id || null;
+  $('#refDialogTitle').textContent = ref ? `Editar ref. ${ref.ref}` : 'Nueva referencia';
+  f.querySelectorAll('.only-new').forEach((el) => (el.hidden = !!ref));
+  f.color.required = !ref;
+  if (ref) ['ref', 'nombre', 'marca', 'galga', 'carta', 'composicion'].forEach((k) => (f[k].value = ref[k] || ''));
+  else if (galga) f.galga.value = galga;
+  $('#refDialog').returnValue = ''; $('#refDialog').showModal();
+}
+$('#refDialog').addEventListener('close', () => {
+  if ($('#refDialog').returnValue !== 'ok') return;
+  const f = $('#refForm');
+  const v = (k) => f[k].value.trim();
+  const datos = { ref: v('ref'), nombre: v('nombre').toUpperCase(), marca: v('marca'), galga: v('galga'), carta: v('carta').toUpperCase(), composicion: v('composicion').toUpperCase() };
+  if (refEditId) {
+    const id = refEditId;
+    mutate((s) => Object.assign(s.refs.find((r) => r.id === id) || {}, datos), 'Referencia actualizada');
+  } else {
+    const nueva = { id: 'r' + uid(), ...datos, colores: [{ id: 'c' + uid(), nombre: v('color').toUpperCase() || 'COLOR 1', hex: f.hex.value, fotos: {} }], notas: [] };
+    ui.galga = ui.galga === 'todas' ? 'todas' : datos.galga;
+    mutate((s) => s.refs.push(nueva), 'Referencia creada').then(() => {
+      document.querySelector(`.ref[data-id="${nueva.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  }
+});
+
+let colorCtx = null;
+function abrirColor(ref, color) {
+  const f = $('#colorForm'); f.reset();
+  colorCtx = { refId: ref.id, colorId: color?.id || null };
+  $('#colorDialogTitle').textContent = color ? `Editar color · ${ref.ref}` : `Nuevo color · ${ref.ref}`;
+  $('#colorDeleteBtn').hidden = !color || ref.colores.length < 2;
+  if (color) { f.nombre.value = color.nombre; f.hex.value = color.hex; }
+  $('#colorDialog').returnValue = ''; $('#colorDialog').showModal();
+}
+$('#colorDialog').addEventListener('close', async () => {
+  const rv = $('#colorDialog').returnValue; const f = $('#colorForm'); const { refId, colorId } = colorCtx;
+  if (rv === 'ok') {
+    const nombre = f.nombre.value.trim().toUpperCase(); const hex = f.hex.value;
+    if (colorId) mutate((s) => { const c = findColor(s.refs.find((r) => r.id === refId), colorId); if (c) Object.assign(c, { nombre, hex }); }, 'Color actualizado');
+    else {
+      const id = 'c' + uid(); ui.color[refId] = id; ui.vista[refId] = 'frente';
+      mutate((s) => s.refs.find((r) => r.id === refId)?.colores.push({ id, nombre, hex, fotos: {} }), `Color ${nombre} agregado`);
+    }
+  } else if (rv === 'delete' && colorId) {
+    const ref = findRef(refId); const c = findColor(ref, colorId);
+    if (await confirmar(`¿Eliminar el color ${c.nombre} de la ref. ${ref.ref} con sus fotos?`)) {
+      delete ui.color[refId];
+      mutate((s) => { const r = s.refs.find((x) => x.id === refId); r.colores = r.colores.filter((x) => x.id !== colorId); }, 'Color eliminado');
+    }
+  }
+});
+
+/* ---------------- Eventos del catálogo ---------------- */
+$('#catalog').addEventListener('click', async (e) => {
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  const act = el.dataset.act;
+  if (act === 'add-ref') return abrirRef(null, el.dataset.galga);
+  const card = el.closest('.ref'); if (!card) return;
+  const ref = findRef(card.dataset.id); if (!ref) return;
+  const cid = el.dataset.color; const vista = el.dataset.vista;
+
+  switch (act) {
+    case 'pick-color':
+      ui.color[ref.id] = cid; render(); break;
+    case 'edit-color':
+      e.stopPropagation(); abrirColor(ref, findColor(ref, cid)); break;
+    case 'add-color': abrirColor(ref, null); break;
+    case 'vista': ui.vista[ref.id] = vista; render(); break;
+    case 'upload':
+      uploadTarget = [ref.id, cid, vista]; $('#fileInput').click(); break;
+    case 'download': {
+      const c = findColor(ref, cid); descargar(c.fotos[vista], nombreArchivo(ref, c, vista)); break;
+    }
+    case 'download-all': {
+      const c = findColor(ref, curColor(ref));
+      const fotos = VISTAS.filter(([k]) => c?.fotos?.[k]);
+      if (!fotos.length) { toast('Este color aún no tiene fotos', true); break; }
+      for (const [k] of fotos) { await descargar(c.fotos[k], nombreArchivo(ref, c, k)); await new Promise((r) => setTimeout(r, 350)); }
+      break;
+    }
+    case 'print': imprimir(ref); break;
+    case 'zoom': lbOpen(ref, curColor(ref), curVista(ref)); break;
+    case 'del-foto': {
+      const c = findColor(ref, cid);
+      if (await confirmar(`¿Quitar la foto de ${vista} (${c.nombre}) de la ref. ${ref.ref}?`))
+        mutate((s) => { const cc = findColor(s.refs.find((r) => r.id === ref.id), cid); if (cc?.fotos) delete cc.fotos[vista]; }, 'Foto quitada');
+      break;
+    }
+    case 'edit-ref': abrirRef(ref); break;
+    case 'del-ref':
+      if (await confirmar(`¿Eliminar la referencia ${ref.ref} · ${ref.nombre}? Se borrarán sus colores, fotos y notas.`))
+        mutate((s) => { s.refs = s.refs.filter((r) => r.id !== ref.id); }, 'Referencia eliminada');
+      break;
+    case 'add-note': {
+      const ta = card.querySelector('[data-note-input]'); const texto = ta.value.trim();
+      if (!texto) { ta.focus(); toast('Escribe una nota primero', true); break; }
+      const nota = { id: 'n' + uid(), texto, fecha: new Date().toISOString() };
+      ui.drafts[ref.id] = ''; ta.value = '';
+      mutate((s) => { const r = s.refs.find((x) => x.id === ref.id); (r.notas = r.notas || []).push(nota); }, 'Nota guardada');
+      break;
+    }
+    case 'del-note': {
+      const nid = el.dataset.note;
+      if (await confirmar('¿Borrar esta nota?'))
+        mutate((s) => { const r = s.refs.find((x) => x.id === ref.id); r.notas = (r.notas || []).filter((n) => n.id !== nid); }, 'Nota borrada');
+      break;
+    }
+  }
+});
+
+$('#catalog').addEventListener('input', (e) => {
+  if (e.target.matches('[data-note-input]')) ui.drafts[e.target.closest('.ref').dataset.id] = e.target.value;
+});
+$('#catalog').addEventListener('keydown', (e) => {
+  if (e.target.matches('[data-note-input]') && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    e.target.closest('.ref').querySelector('[data-act="add-note"]').click();
+  }
+});
+
+// Arrastrar y soltar fotos
+['dragenter', 'dragover'].forEach((ev) => $('#catalog').addEventListener(ev, (e) => {
+  const st = e.target.closest('[data-drop]'); if (!st) return;
+  e.preventDefault(); st.classList.add('drag');
+}));
+['dragleave', 'drop'].forEach((ev) => $('#catalog').addEventListener(ev, (e) => {
+  const st = e.target.closest('[data-drop]'); if (!st) return;
+  e.preventDefault(); st.classList.remove('drag');
+  if (ev === 'drop') {
+    const f = e.dataTransfer.files[0];
+    if (f) subirFoto(f, st.closest('.ref').dataset.id, st.dataset.color, st.dataset.vista);
+  }
+}));
+
+/* ---------------- Barra de herramientas ---------------- */
+$('#galgaTabs').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-galga]'); if (!b) return;
+  ui.galga = b.dataset.galga; render();
+});
+$('#brandFilter').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-brand]'); if (!b) return;
+  ui.marca = b.dataset.brand;
+  document.querySelectorAll('#brandFilter button').forEach((x) => x.classList.toggle('on', x === b));
+  render();
+});
+let searchT;
+$('#search').addEventListener('input', (e) => {
+  clearTimeout(searchT);
+  searchT = setTimeout(() => { ui.q = e.target.value.trim().toLowerCase(); render(); }, 150);
+});
+$('#addRefBtn').addEventListener('click', () => abrirRef(null, ui.galga !== 'todas' ? ui.galga : '3'));
+$('#logoutBtn').addEventListener('click', () => { ss.del('tz-clave'); location.reload(); });
+
+/* ---------------- Acceso ---------------- */
+async function entrar(pw) {
+  clave = pw;
+  let data = await Store.load();
+  if (!data || !Array.isArray(data.refs)) {
+    data = SEED();
+    try { state = data; await Store.save(data); } catch (e) { console.warn(e); }
+  }
+  state = data;
+  $('#splash').classList.add('out');
+  $('#app').hidden = false;
+  render();
+  setTimeout(() => $('#splash').remove(), 1000);
+}
+
+$('#toggleClave').addEventListener('click', () => {
+  const i = $('#clave'); i.type = i.type === 'password' ? 'text' : 'password';
+});
+$('#loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const pw = $('#clave').value.trim();
+  if ((await sha256(pw)) === CLAVE_HASH) {
+    ss.set('tz-clave', pw);
+    $('#loginError').textContent = '';
+    entrar(pw);
+  } else {
+    $('#loginError').textContent = 'Contraseña incorrecta';
+    const f = $('.login-field'); f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake');
+  }
+});
+
+// Sesión ya iniciada en esta pestaña: animación corta y entrada directa
+(async () => {
+  const saved = ss.get('tz-clave');
+  if (saved && (await sha256(saved)) === CLAVE_HASH) {
+    $('#loginForm').style.visibility = 'hidden';
+    setTimeout(() => entrar(saved), 2200);
+  } else {
+    // Clic en la pantalla de bienvenida para saltar la animación
+    $('#splash').addEventListener('click', (e) => { if (!e.target.closest('form')) $('#splash').classList.add('fast'); }, { once: true });
+    setTimeout(() => $('#clave').focus({ preventScroll: true }), 3200);
+  }
+})();
+})();
