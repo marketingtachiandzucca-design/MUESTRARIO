@@ -96,13 +96,14 @@
 <dialog id="refDialog" class="dlg">
   <form method="dialog" id="refForm">
     <h3 id="refDialogTitle">Nueva referencia</h3>
+    <p class="pd-sub" style="margin:-8px 0 2px">Puedes guardarla aunque falten datos y completarla después con «Editar».</p>
     <div class="grid2">
-      <label>Referencia<input name="ref" required placeholder="27360"></label>
+      <label>Referencia<input name="ref" placeholder="27360"></label>
       <label>Galga
         <select name="galga"><option>12</option><option>8</option><option>5</option><option selected>3</option></select>
       </label>
     </div>
-    <label>Nombre<input name="nombre" required placeholder="BOBA …"></label>
+    <label>Nombre<input name="nombre" placeholder="BOBA …"></label>
     <div class="grid2">
       <label>Marca
         <select name="marca"><option>TACHI</option><option>ZUCCA</option></select>
@@ -126,7 +127,7 @@
   <form method="dialog" id="colorForm">
     <h3 id="colorDialogTitle">Nuevo color</h3>
     <div class="grid2">
-      <label>Nombre del color<input name="nombre" required placeholder="Escribe el color: MARINO, ROSA PALO…" autocomplete="off"></label>
+      <label>Nombre del color<input name="nombre" placeholder="Escribe el color: MARINO, ROSA PALO…" autocomplete="off"></label>
       <label>Tono<input name="hex" type="color" value="#1f2a44"></label>
     </div>
     <div class="tono-box" data-tono-for="colorForm"></div>

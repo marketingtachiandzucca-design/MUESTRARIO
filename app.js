@@ -197,7 +197,7 @@ function mutate(fn, okMsg) {
   saving = saving.then(async () => {
     try {
       const latest = await Store.latest();
-      if (latest && latest.refs) state = latest;
+      if (latest && latest.refs) state = normalizar(latest);
       fn(state);
       await Store.save(state);
       render();
@@ -259,14 +259,32 @@ const curVista = (ref) => ui.vista[ref.id] || 'frente';
 function refMatches(r) {
   if (ui.marca !== 'todas' && r.marca !== ui.marca) return false;
   if (!ui.q) return true;
-  const hay = [r.ref, r.nombre, r.marca, r.carta, r.composicion, ...r.colores.map((c) => c.nombre)].join(' ').toLowerCase();
+  const hay = [r.ref, r.nombre, r.marca, r.carta, r.composicion, ...(r.colores || []).map((c) => c.nombre)].join(' ').toLowerCase();
   return ui.q.split(/\s+/).every((w) => hay.includes(w));
 }
 
+// Galgas fijas + cualquier otra galga que tenga alguna referencia (nada se queda sin mostrar).
+const galgaDe = (r) => String(r.galga ?? '').trim() || 'S/G';
+function galgasVisibles() {
+  const extra = [...new Set(state.refs.map(galgaDe))].filter((g) => !GALGAS.includes(g))
+    .sort((a, b) => (parseFloat(b) || -1) - (parseFloat(a) || -1));
+  return [...GALGAS, ...extra];
+}
+const nombreGalga = (g) => (g === 'S/G' ? 'Sin galga' : 'Galga ' + g);
+const ordenRef = (a, b) => String(a.ref ?? '').localeCompare(String(b.ref ?? ''), 'es', { numeric: true });
+function faltantes(r) {
+  const f = [];
+  if (!String(r.ref ?? '').trim()) f.push('referencia');
+  if (!String(r.nombre ?? '').trim()) f.push('nombre');
+  if (!String(r.carta ?? '').trim()) f.push('carta');
+  if (!String(r.composicion ?? '').trim()) f.push('composición');
+  if (!(r.colores || []).length || (r.colores || []).every((c) => c.nombre === 'SIN COLOR')) f.push('color');
+  return f;
+}
 function renderTabs() {
   const visibles = state.refs.filter(refMatches);
-  const count = (g) => visibles.filter((r) => r.galga === g).length;
-  const tabs = [['todas', 'Todas', visibles.length], ...GALGAS.map((g) => [g, 'Galga ' + g, count(g)])];
+  const count = (g) => visibles.filter((r) => galgaDe(r) === g).length;
+  const tabs = [['todas', 'Todas', visibles.length], ...galgasVisibles().map((g) => [g, nombreGalga(g), count(g)])];
   $('#galgaTabs').innerHTML = tabs.map(([k, l, n]) =>
     `<button role="tab" data-galga="${k}" class="${ui.galga === k ? 'on' : ''}" aria-selected="${ui.galga === k}">${l}<span class="n">${n}</span></button>`).join('');
 }
@@ -312,6 +330,7 @@ function stageHTML(ref) {
 }
 
 function refHTML(ref) {
+  const falta = faltantes(ref);
   const cid = curColor(ref);
   const color = cid !== 'all' ? findColor(ref, cid) : null;
   const chips = ref.colores.map((c) =>
@@ -323,7 +342,7 @@ function refHTML(ref) {
     <div class="ref-media">${stageHTML(ref)}</div>
     <div class="ref-info">
       <div class="ref-top">
-        <div class="ref-num">Referencia<b>${esc(ref.ref)}</b></div>
+        <div class="ref-num">Referencia<b>${esc(ref.ref) || '—'}</b>${falta.length ? `<span class="incompleta" data-act="edit-ref" title="Completar con Editar">Incompleta · falta ${falta.join(', ')}</span>` : ''}</div>
         <span class="brand-tag ${esc(ref.marca)}">${esc(ref.marca)}</span>
       </div>
       <h3 class="ref-name">${esc(ref.nombre)}</h3>
@@ -365,14 +384,15 @@ function refHTML(ref) {
 function render() {
   if (!state) return;
   renderTabs();
-  const galgas = ui.galga === 'todas' ? GALGAS : [ui.galga];
+  if (ui.galga !== 'todas' && !galgasVisibles().includes(ui.galga)) ui.galga = 'todas';
+  const galgas = ui.galga === 'todas' ? galgasVisibles() : [ui.galga];
   const html = galgas.map((g) => {
-    const refs = state.refs.filter((r) => r.galga === g && refMatches(r)).sort((a, b) => a.ref.localeCompare(b.ref, 'es', { numeric: true }));
+    const refs = state.refs.filter((r) => galgaDe(r) === g && refMatches(r)).sort(ordenRef);
     const body = refs.length ? refs.map(refHTML).join('')
       : `<div class="empty">${ui.q || ui.marca !== 'todas' ? 'Sin resultados en esta galga.' : 'Todavía no hay referencias en galga ' + g + '.'}
          ${ui.q ? '' : `<br><button class="btn ghost small" data-act="add-ref" data-galga="${g}">+ Agregar referencia</button>`}</div>`;
     return `<section class="galga-section${refs.length ? "" : " vacia"}" id="galga-${g}">
-      <div class="galga-head"><h3>Galga <em>${g}</em></h3><span>${refs.length} ${refs.length === 1 ? 'referencia' : 'referencias'}</span></div>
+      <div class="galga-head"><h3>${g === 'S/G' ? 'Sin galga' : `Galga <em>${esc(g)}</em>`}</h3><span>${refs.length} ${refs.length === 1 ? 'referencia' : 'referencias'}</span></div>
       ${body}</section>`;
   }).join('');
   // conservar foco/cursor de un textarea de notas al re-renderizar
@@ -839,7 +859,6 @@ function abrirRef(ref, galga) {
   const f = $('#refForm'); f.reset(); refEditId = ref?.id || null;
   $('#refDialogTitle').textContent = ref ? `Editar ref. ${ref.ref}` : 'Nueva referencia';
   f.querySelectorAll('.only-new').forEach((el) => (el.hidden = !!ref));
-  f.color.required = !ref;
   if (ref) ['ref', 'nombre', 'marca', 'galga', 'carta', 'composicion'].forEach((k) => (f[k].value = ref[k] || ''));
   else if (galga) f.galga.value = galga;
   tonoRef.refrescar();
@@ -854,7 +873,7 @@ $('#refDialog').addEventListener('close', () => {
     const id = refEditId;
     mutate((s) => Object.assign(s.refs.find((r) => r.id === id) || {}, datos), 'Referencia actualizada');
   } else {
-    const nueva = { id: 'r' + uid(), ...datos, colores: [{ id: 'c' + uid(), nombre: v('color').toUpperCase() || 'COLOR 1', hex: f.hex.value, fotos: {} }], notas: [] };
+    const nueva = { id: 'r' + uid(), ...datos, colores: [{ id: 'c' + uid(), nombre: v('color').toUpperCase() || 'SIN COLOR', hex: f.hex.value, fotos: {} }], notas: [] };
     ui.galga = ui.galga === 'todas' ? 'todas' : datos.galga;
     mutate((s) => s.refs.push(nueva), 'Referencia creada').then(() => {
       document.querySelector(`.ref[data-id="${nueva.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -875,7 +894,7 @@ function abrirColor(ref, color) {
 $('#colorDialog').addEventListener('close', async () => {
   const rv = $('#colorDialog').returnValue; const f = $('#colorForm'); const { refId, colorId } = colorCtx;
   if (rv === 'ok') {
-    const nombre = f.nombre.value.trim().toUpperCase(); const hex = f.hex.value;
+    const nombre = f.nombre.value.trim().toUpperCase() || 'SIN COLOR'; const hex = f.hex.value;
     if (colorId) mutate((s) => { const c = findColor(s.refs.find((r) => r.id === refId), colorId); if (c) Object.assign(c, { nombre, hex }); }, 'Color actualizado');
     else {
       const id = 'c' + uid(); ui.color[refId] = id; ui.vista[refId] = 'frente';
@@ -1050,6 +1069,21 @@ $('#trashDialog').addEventListener('click', async (e) => {
 $('#logoutBtn').addEventListener('click', () => { ss.del('tz-clave'); location.reload(); });
 
 /* ---------------- Acceso ---------------- */
+// Asegura que cada referencia tenga la estructura mínima para mostrarse aunque esté incompleta.
+function normalizar(s) {
+  s.refs = (s.refs || []).filter(Boolean);
+  for (const r of s.refs) {
+    r.id = r.id || 'r' + uid();
+    ['ref', 'nombre', 'marca', 'carta', 'composicion'].forEach((k) => { r[k] = r[k] == null ? '' : String(r[k]); });
+    r.galga = r.galga == null ? '' : String(r.galga);
+    r.notas = Array.isArray(r.notas) ? r.notas : [];
+    r.colores = (Array.isArray(r.colores) ? r.colores : []).filter(Boolean);
+    if (!r.colores.length) r.colores.push({ id: 'c' + uid(), nombre: 'SIN COLOR', hex: '#d9d4ca', fotos: {} });
+    r.colores.forEach((c) => { c.id = c.id || 'c' + uid(); c.nombre = c.nombre || 'SIN COLOR'; c.hex = c.hex || '#d9d4ca'; c.fotos = c.fotos || {}; });
+  }
+  return s;
+}
+
 async function entrar(pw) {
   clave = pw;
   let data = await Store.load();
@@ -1058,6 +1092,7 @@ async function entrar(pw) {
     try { state = data; await Store.save(data); } catch (e) { console.warn(e); }
   }
   state = data;
+  normalizar(state);
   if (!Array.isArray(state.lotes) || Object.keys(LOTES).some((l) => !state.lotes.includes(l))) {
     await mutate((s) => { const n = aplicarLotes(s); if (n) setTimeout(() => toast(`${n} referencias nuevas añadidas`), 1200); });
   }
