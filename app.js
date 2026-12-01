@@ -13,7 +13,7 @@ const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 
 const SEED = () => ({
   version: 1,
-  lotes: ['g3', 'g5'],
+  lotes: ['g3', 'g5', 'g12', 'g8'],
   refs: [
     { id: 'r27310', ref: '27310', nombre: 'BOBA POMPÓN LISA', marca: 'ZUCCA', galga: '3', carta: 'C-1', composicion: '100% ACRÍLICO',
       colores: [{ id: 'c-crudo', nombre: 'CRUDO', hex: '#efe6d2',
@@ -26,6 +26,8 @@ const SEED = () => ({
       colores: [{ id: 'c-rosa', nombre: 'ROSA', hex: '#e8b4bc', fotos: {} }], notas: [] },
     { id: 'r27350', ref: '27350', nombre: 'BOBA M/RANGLAN ONDAS + CALADOS', marca: 'TACHI', galga: '3', carta: 'C-1', composicion: '100% ACRÍLICO',
       colores: [{ id: 'c-celeste', nombre: 'CELESTE', hex: '#a9cbe3', fotos: {} }], notas: [] },
+    ...LOTE_G12(),
+    ...LOTE_G8(),
     ...LOTE_G5(),
   ],
 });
@@ -46,7 +48,49 @@ function LOTE_G5() {
     r('27570', 'BOBA CHANEL CUADROS + BOLSILLOS', 'TACHI', '5', 'C-18', '', 'CAMEL', '#c19a6b'),
   ];
 }
-const LOTES = { g3: () => SEED().refs.filter((x) => x.galga === '3'), g5: LOTE_G5 };
+const V67 = '67% VISCOSA · 29% ACRÍLICO · 4% POLIAMIDA';
+const V50 = '50% VISCOSA · 50% ACRÍLICO';
+const LUREX = '80% VISCOSA · 11% POLIÉSTER METAL · 9% POLIAMIDA';
+function LOTE_G12() {
+  const g = '12';
+  return [
+    r('27000', 'CHALECO BAJOS PUNTADAS', 'TACHI', g, 'C-14', V67, 'KAKI', '#a89f6a'),
+    r('27010', 'SUÉTER M/C BAJOS PUNTADAS', 'TACHI', g, 'C-14', V67, 'KAKI', '#a89f6a'),
+    r('27020', 'PANTALÓN BAJOS PUNTADAS', 'TACHI', g, 'C-14', V67, 'KAKI', '#a89f6a'),
+    r('27030', 'SUÉTER M/CORTA AGUJEROS PEPLUM', 'ZUCCA', g, 'C-3', V67, 'CRUDO', '#efe6d2'),
+    r('27040', 'FALDA AGUJEROS', 'ZUCCA', g, 'C-3', V67, 'CRUDO', '#efe6d2'),
+    r('27050', 'BOBA AGUJEROS PEPLUM', 'ZUCCA', g, 'C-3', V67, 'ROSA', '#e8b4bc'),
+    r('27060', 'SUÉTER M/RANGLAN RAYAS 2 COLORES', 'ZUCCA', g, 'C-15', V67, 'TURQUESA', '#3fbfbf'),
+    r('27070', 'CÁRDIGAN LARGA PLISADA', 'ZUCCA', g, 'C-2', V50, 'MARRÓN', '#6b4a35'),
+    r('27080', 'VESTIDO TIRANTES PLISADO', 'ZUCCA', g, 'C-3', V67, 'MARRÓN', '#6b4a35'),
+    r('27090', 'CHALECO CORTO PLISADO', 'ZUCCA', g, 'C-3', V67, 'MARRÓN', '#6b4a35'),
+    r('27100', 'PANTALÓN PLISADO', 'ZUCCA', g, 'C-3', V67, 'MARRÓN', '#6b4a35'),
+    r('27110', 'SUÉTER ONDAS RAYAS + CALADOS', 'TACHI', g, 'C-16', V67, 'FUCSIA', '#d12a84'),
+    r('27120', 'SUÉTER C/POLO RAYAS FINAS', 'ZUCCA', g, 'C-17', V67, 'MARRÓN', '#6b4a35'),
+    r('27130', 'SUÉTER PICO + POLO ABERTURAS', 'ZUCCA', g, 'C-3', V67, 'ROJO', '#c62828'),
+    r('27140', 'SAHARIANA CALADA + CINTURÓN', 'ZUCCA', g, 'C-2', V50, 'CAMEL', '#c19a6b'),
+    r('27150', 'BOBA CALADA LUREX', 'TACHI', g, 'TIPO', LUREX, 'BEIGE', '#d9c7a7'),
+    r('27160', 'TOP LUREX', 'TACHI', g, 'TIPO', LUREX, 'BEIGE', '#d9c7a7'),
+    r('27170', 'FALDA LUREX', 'TACHI', g, 'TIPO', LUREX, 'BEIGE', '#d9c7a7'),
+    r('27180', 'TOP VOLANTE CALADO', 'TACHI', g, 'C-3', V67, 'CRUDO', '#efe6d2'),
+    r('27200', 'TOP CALADO EVASÉ', 'ZUCCA', g, 'C-3', V67, 'MARRÓN', '#6b4a35'),
+    r('27210', 'CHALECO CORTO', 'ZUCCA', g, 'C-3', V67, 'CAMEL', '#c19a6b'),
+    r('27220', 'SUÉTER M/MANGA ONDA + VOLANTES', 'ZUCCA', g, 'C-19', V67, 'CORAL/CRUDO', '#f08070'),
+  ];
+}
+function LOTE_G8() {
+  const g = '8';
+  return [
+    r('27810', 'BOBA FLECOS', 'ZUCCA', g, 'C-3', '', 'KAKI', '#a89f6a'),
+    r('27820', 'CHAQ. M/RANGLAN', 'ZUCCA', g, 'C-4', '', 'CORAL', '#f08070'),
+    r('27830', 'BOBA RAYAS TUBULAR', 'ZUCCA', g, 'C-12', '', 'PISTACHO', '#b9c98a'),
+    r('27840', 'CÁRDIGAN CALADA + BOLSILLOS', 'TACHI', g, 'C-4', '72% ACRÍLICO · 28% POLIAMIDA', 'BEIGE', '#d9c7a7'),
+    r('27850', 'CHAQ. M/RANGLAN CALADA', 'TACHI', g, 'C-4', '', 'BEIGE', '#d9c7a7'),
+    r('27860', 'BOBA M/PEGADA CALADA', 'TACHI', g, 'C-4', '', 'TINTA', '#2b2f45'),
+    r('27870', 'BOBA 3 COLORES RIBETES', 'TACHI', g, 'C-13', '', 'NEGRO', '#1a1a1a'),
+  ];
+}
+const LOTES = { g3: () => SEED().refs.filter((x) => x.galga === '3'), g5: LOTE_G5, g12: LOTE_G12, g8: LOTE_G8 };
 // Añade los lotes nuevos que aún no se aplicaron. No duplica ni recupera referencias borradas a propósito.
 function aplicarLotes(s) {
   if (!Array.isArray(s.lotes)) s.lotes = ['g3'];
