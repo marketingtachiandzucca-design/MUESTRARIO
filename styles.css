@@ -363,3 +363,6 @@ img{display:block;max-width:100%}
 
 .incompleta{display:inline-block;margin-top:8px;font-size:10px;letter-spacing:.08em;text-transform:none;color:#9a6a1e;background:#fbf1dc;border:1px solid #efd9a8;border-radius:999px;padding:3px 10px;cursor:pointer}
 .incompleta:hover{background:#f7e6c0}
+
+.paste-btn{margin-top:6px;background:#fff}
+.stage.paste-target{box-shadow:0 0 0 2px rgba(176,141,79,.55)}

@@ -134,6 +134,7 @@ const ICON = {
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
   img: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-8 8"/></svg>',
   print: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="1.5"/><path d="M7 14h10v7H7z"/></svg>',
+  paste: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1M9 11h6M9 15h4"/></svg>',
   edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/></svg>',
 };
 
@@ -311,6 +312,7 @@ function stageHTML(ref) {
         <span class="stage-label">${vistaLabel} · ${esc(color.nombre)}</span>
         <div class="stage-tools">
           <button class="icon-btn" data-act="upload" data-color="${cid}" data-vista="${v}" title="Reemplazar foto">${ICON.up}</button>
+          <button class="icon-btn" data-act="paste" data-color="${cid}" data-vista="${v}" title="Pegar imagen copiada (Ctrl+V)">${ICON.paste}</button>
           <button class="icon-btn" data-act="download" data-color="${cid}" data-vista="${v}" title="Descargar foto">${ICON.down}</button>
           <button class="icon-btn" data-act="zoom" title="Ampliar">${ICON.zoom}</button>
           <button class="icon-btn" data-act="del-foto" data-color="${cid}" data-vista="${v}" title="Quitar foto">${ICON.trash}</button>
@@ -318,7 +320,8 @@ function stageHTML(ref) {
       </div>`
     : `<div class="stage" data-drop data-color="${cid}" data-vista="${v}">
         <div class="placeholder" data-act="upload" data-color="${cid}" data-vista="${v}">
-          ${ICON.up}<strong>Subir foto · ${vistaLabel}</strong><small>Haz clic o arrastra una imagen aquí</small>
+          ${ICON.up}<strong>Subir foto · ${vistaLabel}</strong><small>Haz clic, arrastra una imagen o pégala con Ctrl+V</small>
+          <button type="button" class="btn ghost small paste-btn" data-act="paste" data-color="${cid}" data-vista="${v}">${ICON.paste} Pegar imagen</button>
         </div>
       </div>`;
   const views = `<div class="views">${VISTAS.map(([k, l]) => {
@@ -435,7 +438,11 @@ async function subirFoto(file, refId, colorId, vista) {
     const url = await Store.uploadFoto(blob);
     await mutate((s) => {
       const r = s.refs.find((x) => x.id === refId); const c = r && findColor(r, colorId);
-      if (c) { c.fotos = c.fotos || {}; c.fotos[vista] = url; }
+      if (c) {
+        c.fotos = c.fotos || {};
+        if (c.fotos[vista]) aPapelera(s, { tipo: 'foto', refId: r.id, ref: r.ref, colorId: c.id, color: c.nombre, vista, url: c.fotos[vista] });
+        c.fotos[vista] = url;
+      }
     }, 'Foto guardada');
   } catch (e) {
     console.error(e); toast(e.message || 'No se pudo subir la foto', true);
@@ -928,6 +935,7 @@ $('#catalog').addEventListener('click', async (e) => {
     case 'vista': ui.vista[ref.id] = vista; render(); break;
     case 'upload':
       uploadTarget = [ref.id, cid, vista]; $('#fileInput').click(); break;
+    case 'paste': pegarDesdeBoton(ref.id, cid, vista); break;
     case 'download': {
       const c = findColor(ref, cid); descargar(c.fotos[vista], nombreArchivo(ref, c, vista)); break;
     }
@@ -979,6 +987,55 @@ $('#catalog').addEventListener('keydown', (e) => {
     e.target.closest('.ref').querySelector('[data-act="add-note"]').click();
   }
 });
+
+/* ---------- Pegar imágenes copiadas (Ctrl+V / Cmd+V o botón «Pegar») ---------- */
+let destinoPegar = null; // última foto sobre la que se pasó el ratón o se hizo clic
+const marcarDestino = (st) => {
+  if (!st) return;
+  document.querySelectorAll('.stage.paste-target').forEach((x) => x !== st && x.classList.remove('paste-target'));
+  st.classList.add('paste-target');
+  destinoPegar = [st.closest('.ref').dataset.id, st.dataset.color, st.dataset.vista];
+};
+$('#catalog').addEventListener('mouseover', (e) => marcarDestino(e.target.closest('[data-drop]')));
+$('#catalog').addEventListener('focusin', (e) => marcarDestino(e.target.closest('[data-drop]')));
+$('#catalog').addEventListener('click', (e) => marcarDestino(e.target.closest('[data-drop]')), true);
+
+function imagenDelPortapapeles(dt) {
+  for (const it of dt?.items || []) if (it.kind === 'file' && it.type.startsWith('image/')) return it.getAsFile();
+  for (const f of dt?.files || []) if (f.type.startsWith('image/')) return f;
+  return null;
+}
+document.addEventListener('paste', (e) => {
+  if (!state || $('#app').hidden || document.querySelector('dialog[open]')) return;
+  const img = imagenDelPortapapeles(e.clipboardData);
+  if (!img) return;                                   // texto normal: se pega como siempre
+  e.preventDefault();
+  if (!destinoPegar || !document.querySelector(`.ref[data-id="${destinoPegar[0]}"]`)) {
+    toast('Pasa el ratón por encima de la foto donde quieres pegarla y vuelve a pegar', true); return;
+  }
+  const [refId, colorId, vista] = destinoPegar;
+  const ref = findRef(refId); const c = ref && findColor(ref, colorId);
+  if (!c) return;
+  subirFoto(img, refId, colorId, vista);
+});
+async function pegarDesdeBoton(refId, colorId, vista) {
+  destinoPegar = [refId, colorId, vista];
+  if (!navigator.clipboard?.read) { toast('Tu navegador no permite este botón: copia la imagen y pulsa Ctrl+V (Cmd+V en Mac)', true); return; }
+  try {
+    const items = await navigator.clipboard.read();
+    for (const it of items) {
+      const tipo = it.types.find((t) => t.startsWith('image/'));
+      if (tipo) {
+        const blob = await it.getType(tipo);
+        return subirFoto(new File([blob], 'pegada.' + (tipo.split('/')[1] || 'png'), { type: tipo }), refId, colorId, vista);
+      }
+    }
+    toast('No hay ninguna imagen copiada. Copia una imagen (clic derecho › Copiar imagen) y vuelve a intentarlo.', true);
+  } catch (err) {
+    console.warn(err);
+    toast('No se pudo leer el portapapeles. Permite el acceso o pulsa Ctrl+V (Cmd+V en Mac) sobre la foto.', true);
+  }
+}
 
 // Arrastrar y soltar fotos
 ['dragenter', 'dragover'].forEach((ev) => $('#catalog').addEventListener(ev, (e) => {
