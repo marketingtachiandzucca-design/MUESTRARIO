@@ -13,6 +13,7 @@ const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 
 const SEED = () => ({
   version: 1,
+  lotes: ['g3', 'g5'],
   refs: [
     { id: 'r27310', ref: '27310', nombre: 'BOBA POMPÓN LISA', marca: 'ZUCCA', galga: '3', carta: 'C-1', composicion: '100% ACRÍLICO',
       colores: [{ id: 'c-crudo', nombre: 'CRUDO', hex: '#efe6d2',
@@ -25,8 +26,38 @@ const SEED = () => ({
       colores: [{ id: 'c-rosa', nombre: 'ROSA', hex: '#e8b4bc', fotos: {} }], notas: [] },
     { id: 'r27350', ref: '27350', nombre: 'BOBA M/RANGLAN ONDAS + CALADOS', marca: 'TACHI', galga: '3', carta: 'C-1', composicion: '100% ACRÍLICO',
       colores: [{ id: 'c-celeste', nombre: 'CELESTE', hex: '#a9cbe3', fotos: {} }], notas: [] },
+    ...LOTE_G5(),
   ],
 });
+
+// Lotes de referencias que se añaden automáticamente al muestrario existente (una sola vez cada lote).
+const r = (ref, nombre, marca, galga, carta, composicion, color, hex) => ({
+  id: 'r' + ref, ref, nombre, marca, galga, carta, composicion,
+  colores: [{ id: 'c-' + ref + '-' + color.toLowerCase().replace(/[^a-z0-9]+/g, '-'), nombre: color, hex, fotos: {} }], notas: [],
+});
+function LOTE_G5() {
+  return [
+    r('27510', 'BOBA LARGA BOLSILLOS', 'TACHI', '5', 'C-1', '100% ACRÍLICO', 'BEIGE', '#d9c7a7'),
+    r('27520', 'CHAQ. C/POLO CALADA', 'ZUCCA', '5', 'C-1', '100% ACRÍLICO', 'CORAL', '#f08070'),
+    r('27530', 'CÁRDIGAN M/CUADRADA BOLSILLOS', 'ZUCCA', '5', 'C-4', '72% ACRÍLICO · 28% POLIAMIDA', 'CAMEL', '#c19a6b'),
+    r('27540', 'CHAQ. C/POLO RAYAS', 'ZUCCA', '5', 'C-10', '100% ACRÍLICO', 'MR/CRUDO', '#8a6a52'),
+    r('27550', 'BOBA LISA FLECOS + BOLSILLOS', 'TACHI', '5', 'C-1', '100% ACRÍLICO', 'AMARILLO', '#f2cf3a'),
+    r('27560', 'BOBA ONDAS 3 COLORES + LUREX', 'TACHI', '5', 'C-11', '100% ACRÍLICO', 'MARRÓN', '#6b4a35'),
+    r('27570', 'BOBA CHANEL CUADROS + BOLSILLOS', 'TACHI', '5', 'C-18', '', 'CAMEL', '#c19a6b'),
+  ];
+}
+const LOTES = { g3: () => SEED().refs.filter((x) => x.galga === '3'), g5: LOTE_G5 };
+// Añade los lotes nuevos que aún no se aplicaron. No duplica ni recupera referencias borradas a propósito.
+function aplicarLotes(s) {
+  if (!Array.isArray(s.lotes)) s.lotes = ['g3'];
+  let n = 0;
+  for (const [id, fn] of Object.entries(LOTES)) {
+    if (s.lotes.includes(id)) continue;
+    fn().forEach((ref) => { if (!s.refs.some((x) => x.ref === ref.ref)) { s.refs.push(ref); n++; } });
+    s.lotes.push(id);
+  }
+  return n;
+}
 
 /* ---------------- Utilidades ---------------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -983,6 +1014,9 @@ async function entrar(pw) {
     try { state = data; await Store.save(data); } catch (e) { console.warn(e); }
   }
   state = data;
+  if (!Array.isArray(state.lotes) || Object.keys(LOTES).some((l) => !state.lotes.includes(l))) {
+    await mutate((s) => { const n = aplicarLotes(s); if (n) setTimeout(() => toast(`${n} referencias nuevas añadidas`), 1200); });
+  }
   $('#splash').classList.add('out');
   $('#app').hidden = false;
   render();
