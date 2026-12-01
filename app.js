@@ -706,7 +706,7 @@ function lbShow() {
   $('#lbCap').textContent = `Ref. ${ref.ref} · ${ref.nombre} · ${c.nombre} · ${l}`;
   $('#lbDownload').onclick = () => descargar(c.fotos[k], nombreArchivo(ref, c, k));
   const multi = disponibles.length > 1;
-  document.querySelectorAll('.lb-nav').forEach((b) => (b.hidden = !multi));
+  document.querySelectorAll('#lightbox .lb-nav').forEach((b) => (b.hidden = !multi));
 }
 function lbOpen(ref, colorId, vista) {
   const c = findColor(ref, colorId);
@@ -714,9 +714,9 @@ function lbOpen(ref, colorId, vista) {
   lb.idx = Math.max(0, VISTAS.filter(([k]) => c.fotos?.[k]).findIndex(([k]) => k === vista));
   lbShow(); $('#lightbox').showModal();
 }
-$('.lb-close').onclick = () => $('#lightbox').close();
-$('.lb-prev').onclick = () => { lb.idx--; lbShow(); };
-$('.lb-next').onclick = () => { lb.idx++; lbShow(); };
+$('#lightbox .lb-close').onclick = () => $('#lightbox').close();
+$('#lightbox .lb-prev').onclick = () => { lb.idx--; lbShow(); };
+$('#lightbox .lb-next').onclick = () => { lb.idx++; lbShow(); };
 $('#lightbox').addEventListener('click', (e) => { if (e.target.id === 'lightbox') $('#lightbox').close(); });
 document.addEventListener('keydown', (e) => {
   if (!$('#lightbox').open) return;
