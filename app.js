@@ -265,6 +265,8 @@ function borrar(item, quitar, msg) {
 
 const cartaKey = (c) => String(c || '').toUpperCase().replace(/\s+/g, '').replace(/^C(\d)/, 'C-$1');
 const muestrasDe = (ref) => (state.cartas?.[cartaKey(ref.carta)]?.muestras) || [];
+// proporción alto/ancho de una muestra (las antiguas eran verticales 1,5; las cuadradas 1)
+const muRatio = (m) => Math.min(2.5, Math.max(0.4, +m.ratio || (m.forma === 'cuadrado' ? 1 : m.forma === 'horizontal' ? 2 / 3 : 1.5)));
 const etiquetaMuestra = (m) => [m.nombre, m.numero].filter(Boolean).join(' ').toUpperCase();
 
 const findRef = (id) => state.refs.find((r) => r.id === id);
@@ -412,8 +414,8 @@ function refHTML(ref) {
       <div class="muestras-box">
         <div class="label">Muestras de color${ref.carta ? ` · carta ${esc(cartaKey(ref.carta))}` : ''}</div>
         <div class="muestras">
-          ${muestrasDe(ref).map((m) => `<button class="muestra${m.forma === 'cuadrado' ? ' cuad' : ''}" data-act="edit-muestra" data-m="${m.id}" title="${esc(etiquetaMuestra(m))}">
-            <span class="mu-img">${m.foto ? `<img src="${esc(m.foto)}" alt="" loading="lazy">` : ''}</span><span class="mu-lbl">${esc(m.nombre)}<b>${esc(m.numero)}</b></span></button>`).join('')}
+          ${muestrasDe(ref).map((m) => `<button class="muestra" data-act="edit-muestra" data-m="${m.id}" title="${esc(etiquetaMuestra(m))}">
+            <span class="mu-img" style="height:${Math.round(58 * muRatio(m))}px">${m.foto ? `<img src="${esc(m.foto)}" alt="" loading="lazy">` : ''}</span><span class="mu-lbl">${esc(m.nombre)}<b>${esc(m.numero)}</b></span></button>`).join('')}
           <button class="muestra add" data-act="add-muestra" title="Añadir muestra de color a la carta"><span class="mu-img">+</span><span class="mu-lbl">Muestra</span></button>
         </div>
       </div>
@@ -729,7 +731,7 @@ function prLayout() {
     sh = sw * 1.5;
     cwd = pr.mu.fill ? sw : (+pr.co.tam || 20) * sw / sw0; chd = pr.co.forma === 'rectangulo' ? cwd * 1.5 : cwd;
     cellW = Math.max(hayMu ? sw : 0, hayCo ? cwd : 0) || sw;
-    const muH = ms.some((m) => !m.hex && m.forma !== 'cuadrado') ? sh : sw;
+    const muH = Math.max(0, ...ms.filter((m) => !m.hex).map((m) => sw * muRatio(m)));
     const imgH = Math.max(hayMu ? muH : 0, hayCo ? chd : 0) || sh;
     gs = Math.max(3, cellW * 0.18);
     et = etiquetasMuestras(ms, cellW, gs);
@@ -797,7 +799,7 @@ function prLayout() {
   const celdas = ms.map((m, i) => {
     const c = porColumna ? Math.floor(i / filas) : i % cols;
     const f = porColumna ? i % filas : Math.floor(i / cols);
-    const iw = m.hex ? cwd : sw, ih = m.hex ? chd : (m.forma === 'cuadrado' ? sw : sh);
+    const iw = m.hex ? cwd : sw, ih = m.hex ? chd : sw * muRatio(m);
     const x = mx + c * (cellW + gs) + (cellW - iw) / 2;
     const y = my + f * (cellH + gs);
     return { x, y, w: iw, h: ih, fs: et.fs, lh: et.lh, lblY: y + ih + et.fs * 0.45, lineas: et.lineas[i], src: m.hex ? m.src : m.foto, hex: m.hex };
@@ -1337,16 +1339,22 @@ const tonoRef = conectarTono($('#refForm'), 'color');
 
 /* ---------- Muestras de color: añadir / editar ---------- */
 let muCtx = null;
-const muAsp = () => (muCtx.forma === 'cuadrado' ? 1 : 1.5);
+const MU_FORMAS = [['vertical', 'Vertical'], ['cuadrado', 'Cuadrado'], ['horizontal', 'Horizontal'], ['libre', 'Medida libre']];
+const MU_ASP = { vertical: 1.5, cuadrado: 1, horizontal: 2 / 3 };   // alto / ancho
+// Recuadro (en píxeles de la foto) según la forma elegida. En «libre» el ancho y el alto son independientes.
 function muRect(W, H) {
-  const asp = muAsp(), cr = muCtx.crop; const w = Math.min(cr.s * W, H / asp), h = w * asp;
+  const cr = muCtx.crop; let w, h;
+  if (muCtx.forma === 'libre') { w = Math.max(4, cr.s * W); h = Math.max(4, cr.sh * H); }
+  else { const asp = MU_ASP[muCtx.forma]; w = Math.min(cr.s * W, H / asp); h = w * asp; }
+  w = Math.min(w, W); h = Math.min(h, H);
   return { x: Math.min(W - w, Math.max(0, cr.x * W - w / 2)), y: Math.min(H - h, Math.max(0, cr.y * H - h / 2)), w, h };
 }
 function abrirMuestra(ref, m) {
   const carta = cartaKey(ref.carta);
   if (!carta) { toast('Primero asigna una carta a la referencia (Editar)', true); return; }
   const f = $('#muestraForm'); f.reset();
-  muCtx = { carta, id: m?.id || null, foto: m?.foto || null, archivo: null, forma: m?.forma === 'cuadrado' ? 'cuadrado' : 'vertical', crop: { x: 0.5, y: 0.5, s: 1 }, zoom: 1, sucio: false };
+  const forma = MU_FORMAS.some(([v]) => v === m?.forma) ? m.forma : (m?.ratio && !MU_ASP[m.forma] ? 'libre' : 'vertical');
+  muCtx = { carta, id: m?.id || null, foto: m?.foto || null, archivo: null, forma, crop: { x: 0.5, y: 0.5, s: 1, sh: 1 }, zoom: 1, sucio: false };
   $('#muestraTitle').textContent = m ? `Editar muestra · carta ${carta}` : `Nueva muestra · carta ${carta}`;
   $('#muestraDelete').hidden = !m;
   const k = coloresConocidos();
@@ -1356,6 +1364,7 @@ function abrirMuestra(ref, m) {
   f.nombre.dataset.auto = f.numero.dataset.auto = '';
   muPintarFoto();
   $('#muestraDialog').returnValue = ''; $('#muestraDialog').showModal();
+  requestAnimationFrame(muPintarFoto);
 }
 // Escribir el nombre completa el número y al revés (el número de un color es siempre el mismo).
 $('#muestraForm').nombre.addEventListener('input', (e) => {
@@ -1369,45 +1378,68 @@ $('#muestraForm').numero.addEventListener('input', (e) => {
 });
 $('#muestraForm').nombre.addEventListener('keydown', (e) => { if (e.key.length === 1 || e.key === 'Backspace') e.target.dataset.auto = ''; });
 function muFuente() { return muCtx.archivo ? (muCtx.url || (muCtx.url = URL.createObjectURL(muCtx.archivo))) : muCtx.foto; }
+// La foto se ajusta para verse ENTERA dentro del visor; al acercar, el visor se centra en el recuadro.
+function muAjusta() {
+  const im = $('#muImg'), v = $('#muView'); if (!im.naturalWidth) return;
+  const maxH = Math.max(200, window.innerHeight * 0.4), fitW = Math.min(v.clientWidth - 2, maxH * im.naturalWidth / im.naturalHeight);
+  $('#muPick').style.width = Math.round(fitW * muCtx.zoom) + 'px';
+}
+function muCentrar() {
+  const im = $('#muImg'), v = $('#muView'), pk = $('#muPick'); if (!im.naturalWidth) return;
+  const r = muRect(im.naturalWidth, im.naturalHeight), k = pk.clientWidth / im.naturalWidth;
+  v.scrollLeft = (r.x + r.w / 2) * k - v.clientWidth / 2; v.scrollTop = (r.y + r.h / 2) * k - v.clientHeight / 2;
+}
 function muPintarFoto() {
+  if (!muCtx) return;
   const src = muFuente();
   $('#muestraFoto').hidden = !!src; $('#muCrop').hidden = !src;
   $('#muestraFoto').innerHTML = `${ICON.up}<span>Haz clic, arrastra o pega (Ctrl+V) la foto del tejido o de la prenda</span>`;
   if (!src) return;
   const im = $('#muImg'); if (im.dataset.src !== src) { im.dataset.src = src; im.src = src; $('#muView').scrollTo(0, 0); }
-  $('#muForma').innerHTML = [['vertical', 'Vertical'], ['cuadrado', 'Cuadrado']].map(([v, l]) => `<button type="button" data-muf="${v}" class="${muCtx.forma === v ? 'on' : ''}">${l}</button>`).join('');
-  $('#muTam').value = Math.round(muCtx.crop.s * 100);
-  $('#muVista').value = muCtx.zoom; $('#muPick').style.width = muCtx.zoom * 100 + '%';
-  muOverlay();
+  $('#muForma').innerHTML = MU_FORMAS.map(([v, l]) => `<button type="button" data-muf="${v}" class="${muCtx.forma === v ? 'on' : ''}">${l}</button>`).join('');
+  const libre = muCtx.forma === 'libre';
+  $('#muAnchoWrap').hidden = !libre; $('#muAltoWrap').hidden = !libre;
+  $('#muTamWrap').querySelector('span').textContent = libre ? 'Ancho del recuadro' : 'Tamaño del recuadro';
+  $('#muTam').value = Math.round(muCtx.crop.s * 100); $('#muAlto').value = Math.round(muCtx.crop.sh * 100);
+  $('#muVista').value = muCtx.zoom;
+  muAjusta(); muOverlay();
 }
 function muOverlay() {
   const im = $('#muImg'); if (!muCtx || !im.naturalWidth) return;
   const r = muRect(im.naturalWidth, im.naturalHeight), b = $('#muBox');
   b.style.left = r.x / im.naturalWidth * 100 + '%'; b.style.top = r.y / im.naturalHeight * 100 + '%';
   b.style.width = r.w / im.naturalWidth * 100 + '%'; b.style.height = r.h / im.naturalHeight * 100 + '%';
+  // vista previa de cómo queda la muestra
+  const cv = $('#muPrev'), ar = r.h / r.w, pw = ar > 1 ? Math.round(110 / ar) : 110, ph = ar > 1 ? 110 : Math.round(110 * ar);
+  cv.width = Math.max(1, pw); cv.height = Math.max(1, ph);
+  cv.getContext('2d').drawImage(im, r.x, r.y, r.w, r.h, 0, 0, cv.width, cv.height);
+  $('#muPrevTxt').textContent = `Así queda · proporción ${r.w >= r.h ? (r.w / r.h).toFixed(2) + ' : 1' : '1 : ' + (r.h / r.w).toFixed(2)}`;
 }
-function muZoom(z) {
-  const v = $('#muView'); const fx = (v.scrollLeft + v.clientWidth / 2) / v.scrollWidth, fy = (v.scrollTop + v.clientHeight / 2) / v.scrollHeight;
-  muCtx.zoom = Math.min(8, Math.max(1, z)); muPintarFoto();
-  v.scrollLeft = fx * v.scrollWidth - v.clientWidth / 2; v.scrollTop = fy * v.scrollHeight - v.clientHeight / 2;
-}
+function muZoom(z) { muCtx.zoom = Math.min(8, Math.max(1, z)); muPintarFoto(); muCentrar(); }
 function muMover(e) {
   const rc = $('#muPick').getBoundingClientRect();
   muCtx.crop.x = Math.min(1, Math.max(0, (e.clientX - rc.left) / rc.width)); muCtx.crop.y = Math.min(1, Math.max(0, (e.clientY - rc.top) / rc.height));
   muCtx.sucio = true; muOverlay();
 }
-$('#muImg').addEventListener('load', () => muCtx && muOverlay());
+$('#muImg').addEventListener('load', () => { if (muCtx) { muAjusta(); muOverlay(); } });
+window.addEventListener('resize', () => { if (muCtx && $('#muestraDialog').open) muAjusta(); });
 $('#muPick').addEventListener('pointerdown', (e) => { e.preventDefault(); $('#muPick').setPointerCapture(e.pointerId); $('#muPick').dataset.drag = '1'; muMover(e); });
 $('#muPick').addEventListener('pointermove', (e) => { if ($('#muPick').dataset.drag) muMover(e); });
 $('#muPick').addEventListener('pointerup', () => { delete $('#muPick').dataset.drag; });
-$('#muForma').addEventListener('click', (e) => { const b = e.target.closest('[data-muf]'); if (b) { muCtx.forma = b.dataset.muf; muCtx.sucio = true; muPintarFoto(); } });
+$('#muForma').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-muf]'); if (!b) return;
+  const im = $('#muImg');
+  if (b.dataset.muf === 'libre' && im.naturalWidth) { const r = muRect(im.naturalWidth, im.naturalHeight); muCtx.crop.s = r.w / im.naturalWidth; muCtx.crop.sh = r.h / im.naturalHeight; }
+  muCtx.forma = b.dataset.muf; muCtx.sucio = true; muPintarFoto();
+});
 $('#muTam').addEventListener('input', (e) => { muCtx.crop.s = +e.target.value / 100; muCtx.sucio = true; muOverlay(); });
+$('#muAlto').addEventListener('input', (e) => { muCtx.crop.sh = +e.target.value / 100; muCtx.sucio = true; muOverlay(); });
 $('#muVista').addEventListener('input', (e) => muZoom(+e.target.value));
 $('#muMas').addEventListener('click', () => muZoom(muCtx.zoom + 1));
 $('#muMenos').addEventListener('click', () => muZoom(muCtx.zoom - 1));
 $('#muCambiar').addEventListener('click', () => muFile.click());
 const muFile = document.createElement('input'); muFile.type = 'file'; muFile.accept = 'image/*';
-function muNuevoArchivo(f) { muCtx.archivo = f; muCtx.url = null; muCtx.crop = { x: 0.5, y: 0.5, s: 1 }; muCtx.zoom = 1; muCtx.sucio = true; muPintarFoto(); }
+function muNuevoArchivo(f) { muCtx.archivo = f; muCtx.url = null; muCtx.crop = { x: 0.5, y: 0.5, s: 1, sh: 1 }; muCtx.zoom = 1; muCtx.sucio = true; $('#muImg').dataset.src = ''; muPintarFoto(); }
 muFile.addEventListener('change', () => { if (muFile.files[0]) muNuevoArchivo(muFile.files[0]); muFile.value = ''; });
 $('#muestraFoto').addEventListener('click', () => muFile.click());
 $('#muestraFoto').addEventListener('dragover', (e) => e.preventDefault());
@@ -1415,28 +1447,29 @@ $('#muestraFoto').addEventListener('drop', (e) => { e.preventDefault(); const f 
 $('#muCrop').addEventListener('dragover', (e) => e.preventDefault());
 $('#muCrop').addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f?.type.startsWith('image/')) muNuevoArchivo(f); });
 $('#muestraDialog').addEventListener('paste', (e) => { const f = imagenDelPortapapeles(e.clipboardData); if (f) { e.preventDefault(); muNuevoArchivo(f); } });
-// Recorta la foto con el recuadro elegido (vertical o cuadrado) y devuelve el archivo listo para subir.
+// Recorta la foto con el recuadro elegido y devuelve el archivo listo para subir (con su proporción alto/ancho).
 async function muRecortada() {
   const im = await cargarImg(muFuente()); const r = muRect(im.naturalWidth, im.naturalHeight);
-  const ow = Math.min(700, Math.round(r.w)), oh = Math.round(ow * muAsp());
+  const ow = Math.min(700, Math.round(r.w)), oh = Math.max(1, Math.round(ow * r.h / r.w));
   const cv = document.createElement('canvas'); cv.width = ow; cv.height = oh;
   const x = cv.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(im, r.x, r.y, r.w, r.h, 0, 0, ow, oh);
-  return await new Promise((res) => cv.toBlob(res, 'image/jpeg', 0.92));
+  const blob = await new Promise((res) => cv.toBlob(res, 'image/jpeg', 0.92));
+  return { blob, ratio: oh / ow };
 }
 $('#muestraDialog').addEventListener('close', async () => {
   const rv = $('#muestraDialog').returnValue; const f = $('#muestraForm'); const { carta, id } = muCtx;
   if (rv === 'ok') {
     const nombre = f.nombre.value.trim().toUpperCase(), numero = f.numero.value.trim();
-    let foto = muCtx.foto; const forma = muCtx.forma;
+    let foto = muCtx.foto; const forma = muCtx.forma; let ratio = null;
     try {
-      if (muFuente() && (muCtx.archivo || muCtx.sucio)) { toast('Subiendo muestra…'); foto = await Store.uploadFoto(await muRecortada()); }
+      if (muFuente() && (muCtx.archivo || muCtx.sucio)) { toast('Subiendo muestra…'); const rc = await muRecortada(); ratio = rc.ratio; foto = await Store.uploadFoto(rc.blob); }
     } catch (e) { toast(e.message || 'No se pudo subir la foto', true); return; }
     mutate((s) => {
       s.cartas = s.cartas || {};
       const c = (s.cartas[carta] = s.cartas[carta] || { muestras: [] });
       const ex = id && c.muestras.find((m) => m.id === id);
-      if (ex) Object.assign(ex, { nombre, numero, foto, forma });
-      else c.muestras.push({ id: 'm' + uid(), nombre, numero, foto, forma });
+      if (ex) { Object.assign(ex, { nombre, numero, foto, forma }); if (ratio) ex.ratio = ratio; }
+      else c.muestras.push({ id: 'm' + uid(), nombre, numero, foto, forma, ratio: ratio || undefined });
       // el número es el mismo para el mismo color: se aplica a los colores de las prendas con ese nombre
       if (numero) for (const r of s.refs) for (const col of r.colores) if (normNom(col.nombre) === normNom(nombre)) col.numero = numero;
     }, id ? 'Muestra actualizada' : `Muestra ${[nombre, numero].join(' ').trim()} añadida a la carta ${carta}`);

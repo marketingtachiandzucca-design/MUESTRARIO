@@ -184,8 +184,15 @@
         <span>Acercar foto</span>
       </div>
       <div class="co-view mu-view" id="muView"><div class="co-pick" id="muPick"><img id="muImg" alt="" draggable="false"><div id="muBox"></div></div></div>
-      <small class="pd-info">Toca o arrastra sobre la foto para mover el recuadro: eso es lo que se guarda como muestra.</small>
-      <div class="pd-range"><input type="range" id="muTam" min="2" max="100" step="1"><span>Tamaño del recuadro</span></div>
+      <small class="pd-info">Toca o arrastra sobre la foto para mover el recuadro: lo que queda dentro es la muestra.</small>
+      <div class="mu-ctrl">
+        <div class="mu-sliders">
+          <div class="pd-range" id="muTamWrap"><input type="range" id="muTam" min="2" max="100" step="1"><span>Tamaño del recuadro</span></div>
+          <div class="pd-range" id="muAltoWrap" hidden><input type="range" id="muAlto" min="2" max="100" step="1"><span>Alto del recuadro</span></div>
+          <div id="muAnchoWrap" hidden></div>
+        </div>
+        <div class="mu-prev"><canvas id="muPrev" width="110" height="110"></canvas><small id="muPrevTxt"></small></div>
+      </div>
       <button type="button" id="muCambiar" class="btn ghost small">Cambiar foto</button>
     </div>
     <p class="pd-sub">La muestra se comparte con todas las referencias de esta carta.</p>

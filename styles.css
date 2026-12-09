@@ -443,9 +443,14 @@ img{display:block;max-width:100%}
 .tono-nuevo{display:inline-block;width:38px;height:38px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.2);vertical-align:middle}
 /* muestra: elegir trozo */
 .mu-foto.big{width:100%;height:150px}
-.mu-view{max-height:300px}
+.mu-view{max-height:42vh;display:block}
+#muestraDialog{width:min(760px,94vw)}
+.mu-ctrl{display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap}
+.mu-sliders{flex:1;min-width:240px}
+.mu-prev{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;color:var(--ink-2)}
+.mu-prev canvas{max-width:110px;max-height:110px;box-shadow:0 0 0 1px rgba(0,0,0,.15);background:#fff}
+#muPick{margin:0 auto}
 #muBox{position:absolute;border:2px solid #fff;outline:2px solid var(--ink);box-shadow:0 0 0 9999px rgba(0,0,0,.35);pointer-events:none}
 #muPick{cursor:crosshair;touch-action:none}
-.muestra.cuad .mu-img{height:58px}
 .pd-mu-list button.ver{box-shadow:0 0 0 2px var(--gold)}
 .pd-mu-list .sw{flex:none}
