@@ -525,12 +525,15 @@ function anchoTexto(txt, fs, peso = 500, espaciado = 0.08) {
   medidor.font = `${peso} ${fs * 10}px Jost, ${getComputedStyle(document.body).getPropertyValue('--sans') || 'sans-serif'}`;
   return medidor.measureText(txt).width / 10 + fs * espaciado * Math.max(0, [...txt].length - 1);
 }
+const MU_TXT = [['todo', 'Nombre y número'], ['numero', 'Solo número'], ['no', 'Sin texto']];
+const muTexto = () => pr.mu.txt || (pr.mu.lbl === false ? 'no' : 'todo');
 // Decide tamaño de letra y si el nombre va en una o dos líneas (nombre / número) según el ancho de la muestra.
 function etiquetasMuestras(ms, sw, gs) {
-  if (!pr.mu.lbl || !ms.length) return { fs: 0, lh: 0, alto: 0, lineas: ms.map(() => []) };
+  const modo = muTexto();
+  if (modo === 'no' || !ms.length) return { fs: 0, lh: 0, alto: 0, lineas: ms.map(() => []) };
   const maxW = sw + gs * 0.75;
-  let fs = Math.min(6.5, Math.max(2.6, sw * 0.15));
-  const una = ms.map((m) => [etiquetaMuestra(m)]);
+  let fs = Math.min(modo === 'numero' ? 8 : 6.5, Math.max(2.6, sw * (modo === 'numero' ? 0.2 : 0.15)));
+  const una = ms.map((m) => [modo === 'numero' ? String(m.numero || '') : etiquetaMuestra(m)].filter(Boolean));
   const dos = ms.map((m) => [String(m.nombre || '').toUpperCase(), String(m.numero || '')].filter(Boolean));
   const ancho = (ls) => Math.max(...ls.flat().map((t) => anchoTexto(t, fs)));
   let lineas = ancho(una) <= maxW ? una : dos;
@@ -773,7 +776,7 @@ function prRender() {
     $('#prMuPos').innerHTML = MU_POS.map(([v, l]) => `<button type="button" data-mupos="${v}" class="${pr.mu.pos === v ? 'on' : ''}">${l}</button>`).join('');
     $('#prMuTam').innerHTML = MU_TAM.map(([v, l]) => `<button type="button" data-mutam="${v}" class="${+pr.mu.tam === v ? 'on' : ''}">${l}</button>`).join('');
     $('#prMuDisp').innerHTML = MU_DISP.map(([v, l]) => `<button type="button" data-mudisp="${v}" class="${(pr.mu.disp || 'cuadricula') === v ? 'on' : ''}">${l}</button>`).join('');
-    $('#prMuLbl').checked = pr.mu.lbl !== false;
+    $('#prMuTxt').innerHTML = MU_TXT.map(([v, l]) => `<button type="button" data-mutxt="${v}" class="${muTexto() === v ? 'on' : ''}">${l}</button>`).join('');
     $('#prMuRange').value = pr.mu.tam;
     $('#prMuVal').textContent = `${Math.round(L.sw)} × ${Math.round(L.sw * 1.5)} mm`;
   }
@@ -834,7 +837,7 @@ $('#prCpRange').addEventListener('input', (e) => { pr.cp.tam = +e.target.value; 
 $('#prMuOn').addEventListener('change', (e) => { pr.mu.on = e.target.checked; prRender(); });
 $('#prMuList').addEventListener('click', (e) => { const b = e.target.closest('[data-mu]'); if (!b) return; const id = b.dataset.mu; prCtx.excl.has(id) ? prCtx.excl.delete(id) : prCtx.excl.add(id); prRender(); });
 $('#prMuDisp').addEventListener('click', (e) => { const b = e.target.closest('[data-mudisp]'); if (b) { pr.mu.disp = b.dataset.mudisp; prRender(); } });
-$('#prMuLbl').addEventListener('change', (e) => { pr.mu.lbl = e.target.checked; prRender(); });
+$('#prMuTxt').addEventListener('click', (e) => { const b = e.target.closest('[data-mutxt]'); if (b) { pr.mu.txt = b.dataset.mutxt; prRender(); } });
 $('#prComp').addEventListener('change', (e) => { pr.comp = e.target.checked; prRender(); });
 $('#prMuPos').addEventListener('click', (e) => { const b = e.target.closest('[data-mupos]'); if (b) { pr.mu.pos = b.dataset.mupos; prRender(); } });
 $('#prMuTam').addEventListener('click', (e) => { const b = e.target.closest('[data-mutam]'); if (b) { pr.mu.tam = +b.dataset.mutam; prRender(); } });
