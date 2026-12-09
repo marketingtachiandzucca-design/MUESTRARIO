@@ -139,6 +139,7 @@ function toast(msg, err = false, accion = null) {
 }
 
 const ICON = {
+  tono: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 5.5 4 4M4 20l1-4 9.5-9.5a2.1 2.1 0 0 1 3 3L8 19l-4 1z"/><path d="M16 4l4 4"/></svg>',
   fondo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z" stroke-dasharray="2.5 2.5"/><path d="M9 20v-6l3-3 3 3v6M12 11V8"/></svg>',
   up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>',
   down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>',
@@ -343,6 +344,7 @@ function stageHTML(ref) {
         <div class="stage-tools">
           <button class="icon-btn" data-act="upload" data-color="${cid}" data-vista="${v}" title="Reemplazar foto">${ICON.up}</button>
           <button class="icon-btn" data-act="paste" data-color="${cid}" data-vista="${v}" title="Pegar imagen copiada (Ctrl+V)">${ICON.paste}</button>
+          <button class="icon-btn" data-act="tono" data-color="${cid}" data-vista="${v}" title="Elegir el tono exacto del color (con zoom)">${ICON.tono}</button>
           <button class="icon-btn" data-act="fondo" data-color="${cid}" data-vista="${v}" title="Quitar o cambiar el fondo de la foto">${ICON.fondo}</button>
           <button class="icon-btn" data-act="download" data-color="${cid}" data-vista="${v}" title="Descargar foto">${ICON.down}</button>
           <button class="icon-btn" data-act="zoom" title="Ampliar">${ICON.zoom}</button>
@@ -1308,6 +1310,60 @@ $('#muestraDialog').addEventListener('close', async () => {
 });
 
 /* ---------- Complementos de la referencia: añadir / editar ---------- */
+/* ---------- Elegir el tono exacto de un color sobre la foto, con zoom ---------- */
+const TONO_AREAS = [[0.004, 'Punto'], [0.012, 'Pequeña'], [0.03, 'Media'], [0.06, 'Grande']];
+let tnCtx = null;
+function abrirTono(ref, cid, vista) {
+  const c = findColor(ref, cid); const url = c?.fotos?.[vista]; if (!url) return;
+  tnCtx = { refId: ref.id, cid, hex: c.hex, area: 0.012, zoom: 1, pt: null };
+  $('#tonoTitle').textContent = `Tono exacto · ${c.nombre} · ref. ${ref.ref}`;
+  const im = $('#tonoImg'); im.onload = () => tnPintar(); im.src = url; $('#tonoPick').parentElement.scrollTo(0, 0);
+  $('#tonoMarca').hidden = true;
+  $('#tonoDialog').returnValue = ''; $('#tonoDialog').showModal(); tnPintar();
+}
+function tnPintar() {
+  if (!tnCtx) return;
+  $('#tonoZoom').value = tnCtx.zoom; $('#tonoPick').style.width = tnCtx.zoom * 100 + '%';
+  $('#tonoZoomVal').textContent = `×${tnCtx.zoom}`;
+  $('#tonoAreas').innerHTML = TONO_AREAS.map(([v, l]) => `<button type="button" data-ta="${v}" class="${tnCtx.area === v ? 'on' : ''}">${l}</button>`).join('');
+  $('#tonoNuevo').style.background = tnCtx.hex; $('#tonoHex').value = tnCtx.hex;
+  const m = $('#tonoMarca');
+  if (tnCtx.pt) { m.hidden = false; m.style.left = tnCtx.pt.x * 100 + '%'; m.style.top = tnCtx.pt.y * 100 + '%'; const r = tnCtx.area * 100 / 1; m.style.width = m.style.height = Math.max(10, r * 2 * tnCtx.zoom * 3) + 'px'; }
+}
+function tnMuestrear(e) {
+  const img = $('#tonoImg'); if (!img.naturalWidth) return;
+  const rc = $('#tonoPick').getBoundingClientRect();
+  const fx = Math.min(1, Math.max(0, (e.clientX - rc.left) / rc.width)), fy = Math.min(1, Math.max(0, (e.clientY - rc.top) / rc.height));
+  const r = Math.max(2, Math.round(Math.min(img.naturalWidth, img.naturalHeight) * tnCtx.area));
+  const cv = document.createElement('canvas'); cv.width = cv.height = 2 * r; const x = cv.getContext('2d', { willReadFrequently: true });
+  x.drawImage(img, fx * img.naturalWidth - r, fy * img.naturalHeight - r, 2 * r, 2 * r, 0, 0, 2 * r, 2 * r);
+  const d = x.getImageData(0, 0, 2 * r, 2 * r).data; let R = 0, G = 0, B = 0, n = 0;
+  for (let i = 0; i < d.length; i += 4) { R += d[i]; G += d[i + 1]; B += d[i + 2]; n++; }
+  tnCtx.hex = '#' + [R, G, B].map((v) => Math.round(v / n).toString(16).padStart(2, '0')).join('');
+  tnCtx.pt = { x: fx, y: fy }; tnPintar();
+}
+$('#tonoPick').addEventListener('pointerdown', (e) => { e.preventDefault(); $('#tonoPick').setPointerCapture(e.pointerId); $('#tonoPick').dataset.drag = '1'; tnMuestrear(e); });
+$('#tonoPick').addEventListener('pointermove', (e) => { if ($('#tonoPick').dataset.drag) tnMuestrear(e); });
+$('#tonoPick').addEventListener('pointerup', () => { delete $('#tonoPick').dataset.drag; });
+// Al acercar o alejar, la vista se queda centrada en el mismo punto (o en el último punto tocado).
+function tnZoom(z) {
+  const v = $('#tonoPick').parentElement;
+  const fx = tnCtx.pt ? tnCtx.pt.x : (v.scrollLeft + v.clientWidth / 2) / v.scrollWidth;
+  const fy = tnCtx.pt ? tnCtx.pt.y : (v.scrollTop + v.clientHeight / 2) / v.scrollHeight;
+  tnCtx.zoom = Math.min(10, Math.max(1, z)); tnPintar();
+  v.scrollLeft = fx * v.scrollWidth - v.clientWidth / 2; v.scrollTop = fy * v.scrollHeight - v.clientHeight / 2;
+}
+$('#tonoZoom').addEventListener('input', (e) => tnZoom(+e.target.value));
+$('#tonoMas').addEventListener('click', () => tnZoom(tnCtx.zoom + 1));
+$('#tonoMenos').addEventListener('click', () => tnZoom(tnCtx.zoom - 1));
+$('#tonoAreas').addEventListener('click', (e) => { const b = e.target.closest('[data-ta]'); if (b) { tnCtx.area = +b.dataset.ta; tnPintar(); } });
+$('#tonoHex').addEventListener('input', (e) => { if (/^#[0-9a-f]{6}$/i.test(e.target.value)) { tnCtx.hex = e.target.value; $('#tonoNuevo').style.background = tnCtx.hex; } });
+$('#tonoDialog').addEventListener('close', () => {
+  const t = tnCtx; if (!t || $('#tonoDialog').returnValue !== 'ok') { tnCtx = null; return; }
+  mutate((s) => { const r = s.refs.find((x) => x.id === t.refId); const c = r && findColor(r, t.cid); if (c) c.hex = t.hex; }, 'Tono del color guardado');
+  tnCtx = null;
+});
+
 /* ---------- Quitar o cambiar el fondo de una foto ---------- */
 const FONDOS = [['quitar', 'Transparente', null], ['#ffffff', 'Blanco', '#ffffff'], ['#f4efe6', 'Crema', '#f4efe6'], ['#e9e9e9', 'Gris claro', '#e9e9e9'], ['#111111', 'Negro', '#111111'], ['otro', 'Otro color…', null]];
 let fdCtx = null;
@@ -1540,6 +1596,7 @@ $('#catalog').addEventListener('click', async (e) => {
     case 'print': imprimir(ref); break;
     case 'zoom': lbOpen(ref, curColor(ref), curVista(ref)); break;
     case 'fondo': abrirFondo(ref, cid, vista); break;
+    case 'tono': abrirTono(ref, cid, vista); break;
     case 'del-foto': {
       const c = findColor(ref, cid);
       if (await confirmar(`¿Quitar la foto de ${vista} (${c.nombre}) de la ref. ${ref.ref}?`))

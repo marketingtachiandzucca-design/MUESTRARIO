@@ -224,6 +224,28 @@
   </form>
 </dialog>
 
+<dialog id="tonoDialog" class="dlg fondo-dlg">
+  <form method="dialog">
+    <h3 id="tonoTitle">Tono exacto</h3>
+    <p class="pd-sub">Acerca la foto y toca (o arrastra) sobre el punto de la prenda cuyo tono quieres. Así eliges el tono real aunque cambie con la textura.</p>
+    <div class="co-zoom">
+      <button type="button" id="tonoMenos" class="btn ghost small" title="Alejar">−</button>
+      <input type="range" id="tonoZoom" min="1" max="10" step="1">
+      <button type="button" id="tonoMas" class="btn ghost small" title="Acercar">+</button>
+      <span id="tonoZoomVal"></span>
+    </div>
+    <div class="co-view tono-view"><div class="co-pick tono-pick" id="tonoPick"><img id="tonoImg" alt="" draggable="false" crossorigin="anonymous"><div id="tonoMarca" hidden></div></div></div>
+    <div class="label">Zona que se promedia</div>
+    <div class="pd-chips" id="tonoAreas"></div>
+    <div class="co-tono"><span class="tono-nuevo" id="tonoNuevo"></span> <label>Tono <input type="text" id="tonoHex" maxlength="7" size="8"></label></div>
+    <div class="dlg-actions">
+      <button value="cancel" formnovalidate class="btn ghost">Cancelar</button>
+      <span class="spacer"></span>
+      <button value="ok" class="btn primary">Guardar tono</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="confirmDialog" class="dlg small">
   <form method="dialog">
     <p id="confirmText"></p>
