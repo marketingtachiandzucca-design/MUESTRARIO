@@ -569,7 +569,7 @@ function etiquetasMuestras(ms, sw, gs) {
   const lh = fs * 1.2;
   return { fs, lh, alto: fs * 0.45 + nl * lh, lineas };
 }
-const prCtx = { ref: null, colorId: null, ratio: 0.75, src: null, excl: new Set(), exclC: new Set(), exclCo: new Set() };
+const prCtx = { ref: null, colorId: null, ratio: 0.75, src: null, excl: new Set(), exclC: new Set(), exclCo: new Set(), ids: new Set() };
 
 // Tipografía proporcional al ancho de la foto (mm): legible en pequeño, sin exagerar en grande.
 function prComplemento() {
@@ -885,16 +885,35 @@ function prRender() {
     `<button type="button" data-v="${v}" data-h="${hh}" class="${pr.v === v && pr.h === hh ? 'on' : ''}" title="${lv} · ${lh}" aria-label="${lv} ${lh}"><i></i></button>`).join('')).join('');
   const cols = prColores(ref);
   $('#prColorWrap').hidden = cols.length < 2;
-  $('#prColor').innerHTML = cols.map((c) => `<option value="${c.id}" ${c.id === prCtx.colorId ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('');
+  prCtx.ids = new Set([...prCtx.ids].filter((id) => cols.some((c) => c.id === id)));
+  if (!prCtx.ids.size) prCtx.ids.add(prCtx.colorId);
+  $('#prColorList').innerHTML = cols.map((c) => `<button type="button" data-pc="${c.id}" class="${prCtx.ids.has(c.id) ? 'on' : ''}${c.id === prCtx.colorId ? ' ver' : ''}"><span class="sw" style="background:${esc(c.hex)}"></span>${esc(c.nombre)}${c.numero ? ' ' + esc(c.numero) : ''}</button>`).join('');
+  const nHojas = prCtx.ids.size;
+  $('#prPaginas').textContent = nHojas > 1 ? `Se imprimirán ${nHojas} hojas (una por color). La vista previa muestra ${findColor(ref, prCtx.colorId)?.nombre || ''}.` : '';
   try { localStorage.setItem('tz-print', JSON.stringify(pr)); } catch {}
 }
 
+// Foto frontal recortada de cada color (se guarda para no repetir el trabajo).
+const prCache = new Map();
+function prDatosColor(id) {
+  const ref = findRef(prCtx.ref); const c = ref && findColor(ref, id); const key = c?.fotos?.frente;
+  const ex = prCache.get(id);
+  if (ex && ex.key === key) return ex.p;
+  const p = recortarFondo(key);
+  prCache.set(id, { key, p }); return p;
+}
+// Ejecuta fn con el color indicado como color de la hoja (para imprimir/descargar varios colores).
+async function prParaColor(id, fn) {
+  const d = await prDatosColor(id);
+  const old = { colorId: prCtx.colorId, src: prCtx.src, ratio: prCtx.ratio };
+  Object.assign(prCtx, { colorId: id, src: d.url, ratio: d.ratio || 0.75 });
+  try { return await fn(); } finally { Object.assign(prCtx, old); }
+}
+const prIds = () => { const ref = findRef(prCtx.ref); return prColores(ref).filter((c) => prCtx.ids.has(c.id)).map((c) => c.id); };
 function prCargarRatio() {
-  const ref = findRef(prCtx.ref); const c = findColor(ref, prCtx.colorId);
   const pedido = (prCtx.pedido = Symbol());
-  if (prCtx.src?.startsWith('blob:')) URL.revokeObjectURL(prCtx.src);
   prCtx.src = null;
-  recortarFondo(c.fotos.frente).then(({ url, ratio }) => {
+  prDatosColor(prCtx.colorId).then(({ url, ratio }) => {
     if (prCtx.pedido !== pedido) return;
     prCtx.src = url; prCtx.ratio = ratio || 0.75; prRender();
   }).catch(() => {});
@@ -907,6 +926,7 @@ function imprimir(ref) {
   if (prCtx.ref !== ref.id) { prCtx.excl = new Set(); prCtx.exclC = new Set(); prCtx.exclCo = new Set(); }
   prCtx.ref = ref.id;
   prCtx.colorId = cols.find((c) => c.id === sel)?.id || cols[0].id;
+  prCtx.ids = new Set([prCtx.colorId]);
   $('#printTitle').textContent = `Imprimir · Ref. ${ref.ref}`;
   $('#printDialog').showModal();
   prRender(); prCargarRatio();
@@ -996,12 +1016,24 @@ $('#prComp').addEventListener('change', (e) => { pr.comp = e.target.checked; prR
 $('#prMuPos').addEventListener('click', (e) => { const b = e.target.closest('[data-mupos]'); if (b) { pr.mu.pos = b.dataset.mupos; prRender(); } });
 $('#prMuTam').addEventListener('click', (e) => { const b = e.target.closest('[data-mutam]'); if (b) { pr.mu.tam = +b.dataset.mutam; prRender(); } });
 $('#prMuRange').addEventListener('input', (e) => { pr.mu.tam = +e.target.value; prRender(); });
-$('#prColor').addEventListener('change', (e) => { prCtx.colorId = e.target.value; prCargarRatio(); });
+$('#prColorList').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-pc]'); if (!b) return; const id = b.dataset.pc;
+  if (prCtx.ids.has(id) && prCtx.ids.size > 1) { prCtx.ids.delete(id); if (prCtx.colorId === id) prCtx.colorId = [...prCtx.ids][0]; }
+  else { prCtx.ids.add(id); prCtx.colorId = id; }
+  prRender(); prCargarRatio();
+});
+$('#prColorTodos').addEventListener('click', () => { prColores(findRef(prCtx.ref)).forEach((c) => prCtx.ids.add(c.id)); prRender(); });
+$('#prColorUno').addEventListener('click', () => { prCtx.ids = new Set([prCtx.colorId]); prRender(); });
 $('#prCancel').addEventListener('click', () => $('#printDialog').close());
 window.addEventListener('resize', () => { if ($('#printDialog').open) prRender(); });
-$('#prGo').addEventListener('click', () => {
+$('#prGo').addEventListener('click', async () => {
   const hoja = $('#printSheet');
-  hoja.innerHTML = hojaHTML();
+  const btn = $('#prGo'); btn.disabled = true;
+  try { await prAsegurarRecortes(); await prCargarRatiosC(); } catch {}
+  const hojas = [];
+  for (const id of prIds()) hojas.push(await prParaColor(id, async () => { await prAsegurarRecortes(); return hojaHTML(); }));
+  btn.disabled = false;
+  hoja.innerHTML = hojas.join('');
   $('#printDialog').close();
   const imgs = [...hoja.querySelectorAll('img')];
   Promise.all(imgs.map((im) => (im.complete && im.naturalWidth ? (im.decode ? im.decode().catch(() => {}) : null)
@@ -1080,16 +1112,20 @@ function guardarBlob(blob, nombre) {
 async function descargarHoja(tipo, btn) {
   btn.disabled = true; const txt = btn.textContent; btn.textContent = 'Preparando…';
   try {
-    const { cv, nombre } = await hojaCanvas();
+    const hojas = [];
+    for (const id of prIds()) hojas.push(await prParaColor(id, hojaCanvas));
     if (tipo === 'pdf') {
       const JsPDF = window.jspdf?.jsPDF;
       if (!JsPDF) throw new Error('No se pudo cargar el generador de PDF. Revisa la conexión e inténtalo otra vez.');
       const pdf = new JsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
-      pdf.addImage(cv.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, A4.w, A4.h, undefined, 'FAST');
-      guardarBlob(pdf.output('blob'), nombre + '.pdf');
+      hojas.forEach(({ cv }, i) => { if (i) pdf.addPage('a4', 'portrait'); pdf.addImage(cv.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, A4.w, A4.h, undefined, 'FAST'); });
+      guardarBlob(pdf.output('blob'), (hojas.length > 1 ? `${findRef(prCtx.ref).ref}_${slug(findRef(prCtx.ref).marca)}_colores_A4` : hojas[0].nombre) + '.pdf');
     } else {
-      const blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.95));
-      guardarBlob(blob, nombre + '.jpg');
+      for (const { cv, nombre } of hojas) {
+        const blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.95));
+        guardarBlob(blob, nombre + '.jpg');
+        if (hojas.length > 1) await new Promise((r) => setTimeout(r, 400));
+      }
     }
     toast('Hoja A4 descargada');
   } catch (e) {

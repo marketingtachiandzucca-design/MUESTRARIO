@@ -328,7 +328,8 @@ img{display:block;max-width:100%}
   html,body{background:#fff!important;margin:0!important;padding:0!important}
   body>*:not(#printSheet){display:none!important}
   .print-sheet{display:block!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  .ps-page{page-break-after:avoid;break-after:avoid}
+  .ps-page{page-break-after:always;break-after:page}
+  .ps-page:last-child{page-break-after:avoid;break-after:avoid}
 }
 
 /* ===== Tono sugerido por nombre ===== */
@@ -446,3 +447,5 @@ img{display:block;max-width:100%}
 #muBox{position:absolute;border:2px solid #fff;outline:2px solid var(--ink);box-shadow:0 0 0 9999px rgba(0,0,0,.35);pointer-events:none}
 #muPick{cursor:crosshair;touch-action:none}
 .muestra.cuad .mu-img{height:58px}
+.pd-mu-list button.ver{box-shadow:0 0 0 2px var(--gold)}
+.pd-mu-list .sw{flex:none}
