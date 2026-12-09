@@ -139,6 +139,7 @@ function toast(msg, err = false, accion = null) {
 }
 
 const ICON = {
+  fondo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z" stroke-dasharray="2.5 2.5"/><path d="M9 20v-6l3-3 3 3v6M12 11V8"/></svg>',
   up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>',
   down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>',
   zoom: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M11 8v6M8 11h6"/></svg>',
@@ -334,6 +335,7 @@ function stageHTML(ref) {
         <div class="stage-tools">
           <button class="icon-btn" data-act="upload" data-color="${cid}" data-vista="${v}" title="Reemplazar foto">${ICON.up}</button>
           <button class="icon-btn" data-act="paste" data-color="${cid}" data-vista="${v}" title="Pegar imagen copiada (Ctrl+V)">${ICON.paste}</button>
+          <button class="icon-btn" data-act="fondo" data-color="${cid}" data-vista="${v}" title="Quitar o cambiar el fondo de la foto">${ICON.fondo}</button>
           <button class="icon-btn" data-act="download" data-color="${cid}" data-vista="${v}" title="Descargar foto">${ICON.down}</button>
           <button class="icon-btn" data-act="zoom" title="Ampliar">${ICON.zoom}</button>
           <button class="icon-btn" data-act="del-foto" data-color="${cid}" data-vista="${v}" title="Quitar foto">${ICON.trash}</button>
@@ -572,12 +574,13 @@ async function recortarFondo(src) {
     const d = ctx.getImageData(0, 0, cw, ch).data;
     const px = (x, y) => { const i = (y * cw + x) * 4; return [d[i], d[i + 1], d[i + 2]]; };
     const esq = [px(0, 0), px(cw - 1, 0), px(0, ch - 1), px(cw - 1, ch - 1)];
+    const transp = [[0, 0], [cw - 1, 0], [0, ch - 1], [cw - 1, ch - 1]].every(([x, y]) => d[(y * cw + x) * 4 + 3] < 10);
     const bg = [0, 1, 2].map((j) => esq.reduce((a, e) => a + e[j], 0) / 4);
     const tol = 22;
     let x0 = cw, y0 = ch, x1 = -1, y1 = -1;
     for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
       const i = (y * cw + x) * 4;
-      if (Math.abs(d[i] - bg[0]) > tol || Math.abs(d[i + 1] - bg[1]) > tol || Math.abs(d[i + 2] - bg[2]) > tol) {
+      if (transp ? d[i + 3] > 10 : Math.abs(d[i] - bg[0]) > tol || Math.abs(d[i + 1] - bg[1]) > tol || Math.abs(d[i + 2] - bg[2]) > tol) {
         if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
       }
     }
@@ -1177,6 +1180,99 @@ $('#muestraDialog').addEventListener('close', async () => {
 });
 
 /* ---------- Complementos de la referencia: añadir / editar ---------- */
+/* ---------- Quitar o cambiar el fondo de una foto ---------- */
+const FONDOS = [['quitar', 'Transparente', null], ['#ffffff', 'Blanco', '#ffffff'], ['#f4efe6', 'Crema', '#f4efe6'], ['#e9e9e9', 'Gris claro', '#e9e9e9'], ['#111111', 'Negro', '#111111'], ['otro', 'Otro color…', null]];
+let fdCtx = null;
+async function abrirFondo(ref, cid, vista) {
+  const c = findColor(ref, cid); const url = c?.fotos?.[vista]; if (!url) return;
+  fdCtx = { refId: ref.id, cid, vista, url, fondo: '#ffffff', otro: '#cfd8dc', tol: 28, suave: true };
+  $('#fondoTitle').textContent = `Fondo de la foto · ${vista} · ${c.nombre}`;
+  $('#fondoMsg').textContent = 'Cargando…';
+  try {
+    const im = await cargarImg(url);
+    const k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight));
+    const w = Math.max(1, Math.round(im.naturalWidth * k)), h = Math.max(1, Math.round(im.naturalHeight * k));
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const x = cv.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, w, h);
+    fdCtx.w = w; fdCtx.h = h; fdCtx.data = x.getImageData(0, 0, w, h);
+  } catch { toast('No se pudo abrir la foto para editarla', true); fdCtx = null; return; }
+  $('#fondoRange').value = fdCtx.tol; $('#fondoSuave').checked = true;
+  $('#fondoDialog').returnValue = ''; $('#fondoDialog').showModal();
+  fdRender();
+}
+// Quita el fondo: parte de los bordes y se extiende por los píxeles parecidos al color del fondo.
+function fdComponer(max) {
+  const { w, h, data, tol } = fdCtx;
+  const src = data.data, N = w * h;
+  const px = (x, y) => { const i = (y * w + x) * 4; return [src[i], src[i + 1], src[i + 2]]; };
+  const esq = [px(0, 0), px(w - 1, 0), px(0, h - 1), px(w - 1, h - 1), px(w >> 1, 0), px(w >> 1, h - 1)];
+  const bg = [0, 1, 2].map((j) => esq.reduce((a, e) => a + e[j], 0) / esq.length);
+  const dist = (i) => Math.max(Math.abs(src[i] - bg[0]), Math.abs(src[i + 1] - bg[1]), Math.abs(src[i + 2] - bg[2]));
+  const fondo = new Uint8Array(N), pila = [];
+  const empuja = (x, y) => { const p = y * w + x; if (!fondo[p] && dist(p * 4) <= tol) { fondo[p] = 1; pila.push(p); } };
+  for (let x = 0; x < w; x++) { empuja(x, 0); empuja(x, h - 1); }
+  for (let y = 0; y < h; y++) { empuja(0, y); empuja(w - 1, y); }
+  while (pila.length) {
+    const p = pila.pop(), x = p % w, y = (p - x) / w;
+    if (x > 0) empuja(x - 1, y); if (x < w - 1) empuja(x + 1, y); if (y > 0) empuja(x, y - 1); if (y < h - 1) empuja(x, y + 1);
+  }
+  // alfa: 0 en el fondo; borde suavizado con un desenfoque de 1 píxel sobre la máscara
+  const alfa = new Float32Array(N);
+  for (let p = 0; p < N; p++) alfa[p] = fondo[p] ? 0 : 1;
+  if (fdCtx.suave) {
+    const b = new Float32Array(N);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let a = 0, n = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < w && yy < h) { a += alfa[yy * w + xx]; n++; } }
+      b[y * w + x] = a / n;
+    }
+    for (let p = 0; p < N; p++) alfa[p] = b[p];
+  }
+  const k = max ? Math.min(1, max / Math.max(w, h)) : 1;
+  const cv = document.createElement('canvas'); cv.width = Math.round(w * k); cv.height = Math.round(h * k);
+  const out = document.createElement('canvas'); out.width = w; out.height = h;
+  const oc = out.getContext('2d'); const im = oc.createImageData(w, h);
+  const col = fdCtx.fondo === 'otro' ? fdCtx.otro : fdCtx.fondo;
+  const rgb = col === 'quitar' ? null : [1, 3, 5].map((i) => parseInt(col.slice(i, i + 2), 16));
+  for (let p = 0, i = 0; p < N; p++, i += 4) {
+    const a = alfa[p];
+    if (rgb) { im.data[i] = src[i] * a + rgb[0] * (1 - a); im.data[i + 1] = src[i + 1] * a + rgb[1] * (1 - a); im.data[i + 2] = src[i + 2] * a + rgb[2] * (1 - a); im.data[i + 3] = 255; }
+    else { im.data[i] = src[i]; im.data[i + 1] = src[i + 1]; im.data[i + 2] = src[i + 2]; im.data[i + 3] = Math.round(a * 255); }
+  }
+  oc.putImageData(im, 0, 0);
+  const x2 = cv.getContext('2d'); x2.imageSmoothingQuality = 'high'; x2.drawImage(out, 0, 0, cv.width, cv.height);
+  return cv;
+}
+function fdRender() {
+  if (!fdCtx) return;
+  $('#fondoMsg').textContent = '';
+  const cv = fdComponer(700);
+  const box = $('#fondoPrev'); box.innerHTML = ''; cv.className = 'fd-cv'; box.appendChild(cv);
+  $('#fondoOpts').innerHTML = FONDOS.map(([v, l, hex]) => `<button type="button" data-fd="${v}" class="${fdCtx.fondo === v ? 'on' : ''}">${hex ? `<span class="sw" style="background:${hex}"></span>` : ''}${l}</button>`).join('');
+  $('#fondoOtro').hidden = fdCtx.fondo !== 'otro'; $('#fondoOtro').value = fdCtx.otro;
+  $('#fondoRangeVal').textContent = fdCtx.tol;
+}
+$('#fondoOpts').addEventListener('click', (e) => { const b = e.target.closest('[data-fd]'); if (b && fdCtx) { fdCtx.fondo = b.dataset.fd; fdRender(); } });
+$('#fondoOtro').addEventListener('input', (e) => { fdCtx.otro = e.target.value; fdRender(); });
+$('#fondoRange').addEventListener('input', (e) => { fdCtx.tol = +e.target.value; fdRender(); });
+$('#fondoSuave').addEventListener('change', (e) => { fdCtx.suave = e.target.checked; fdRender(); });
+$('#fondoDialog').addEventListener('close', async () => {
+  const ctx = fdCtx; if (!ctx || $('#fondoDialog').returnValue !== 'ok') { fdCtx = null; return; }
+  try {
+    toast('Guardando foto…');
+    const transp = ctx.fondo === 'quitar';
+    const blob = await new Promise((r) => fdComponer(0).toBlob(r, transp ? 'image/png' : 'image/jpeg', 0.93));
+    const url = await Store.uploadFoto(blob);
+    await mutate((s) => {
+      const r = s.refs.find((x) => x.id === ctx.refId); const c = r && findColor(r, ctx.cid);
+      if (!c) return;
+      if (c.fotos[ctx.vista]) aPapelera(s, { tipo: 'foto', refId: r.id, ref: r.ref, colorId: c.id, color: c.nombre, vista: ctx.vista, url: c.fotos[ctx.vista] });
+      c.fotos[ctx.vista] = url;
+    }, 'Fondo cambiado (la foto anterior está en la Papelera)');
+  } catch (e) { console.error(e); toast(e.message || 'No se pudo guardar la foto', true); }
+  fdCtx = null;
+});
+
 let cpCtx = null;
 function abrirComp(ref, c) {
   const f = $('#compForm'); f.reset();
@@ -1310,6 +1406,7 @@ $('#catalog').addEventListener('click', async (e) => {
     }
     case 'print': imprimir(ref); break;
     case 'zoom': lbOpen(ref, curColor(ref), curVista(ref)); break;
+    case 'fondo': abrirFondo(ref, cid, vista); break;
     case 'del-foto': {
       const c = findColor(ref, cid);
       if (await confirmar(`¿Quitar la foto de ${vista} (${c.nombre}) de la ref. ${ref.ref}?`))

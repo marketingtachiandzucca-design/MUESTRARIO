@@ -194,6 +194,27 @@
   </form>
 </dialog>
 
+<dialog id="fondoDialog" class="dlg fondo-dlg">
+  <form method="dialog">
+    <h3 id="fondoTitle">Fondo de la foto</h3>
+    <p class="pd-sub">Quita el fondo liso de la foto o cámbialo por otro color. La foto anterior queda en la Papelera.</p>
+    <div class="fd-prev" id="fondoPrev"></div>
+    <small id="fondoMsg"></small>
+    <div class="label">Fondo</div>
+    <div class="pd-chips" id="fondoOpts"></div>
+    <input type="color" id="fondoOtro" hidden>
+    <div class="label" style="margin-top:6px">Cuánto fondo quitar</div>
+    <div class="pd-range"><input type="range" id="fondoRange" min="4" max="90" step="1"><span id="fondoRangeVal"></span></div>
+    <small class="pd-info">Si queda fondo, sube el valor. Si se come la prenda, bájalo.</small>
+    <label class="pd-check"><input type="checkbox" id="fondoSuave" checked> Suavizar el borde</label>
+    <div class="dlg-actions">
+      <button value="cancel" formnovalidate class="btn ghost">Cancelar</button>
+      <span class="spacer"></span>
+      <button value="ok" class="btn primary">Guardar foto</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="confirmDialog" class="dlg small">
   <form method="dialog">
     <p id="confirmText"></p>
