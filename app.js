@@ -536,7 +536,7 @@ const A4 = { w: 210, h: 297, m: 12 };
 const TAMANOS = [[10, '10 %'], [25, '25 %'], [50, '50 %'], [75, '75 %'], [100, 'Hoja completa']];
 const POS_V = [['flex-start', 'Arriba'], ['center', 'Centro'], ['flex-end', 'Abajo']];
 const POS_H = [['flex-start', 'Izquierda'], ['center', 'Centro'], ['flex-end', 'Derecha']];
-const prDefault = { tam: 10, v: 'flex-start', h: 'flex-start', comp: true, mu: { on: true, pos: 'derecha', tam: 24, disp: 'cuadricula', lbl: true }, cp: { on: false, modo: 'junto', pos: 'abajo', h: 'flex-end', v: 'flex-end', disp: 'columna', tam: 40, alto: 0, lbl: true }, co: { on: false, modo: 'trozo', forma: 'cuadrado', tam: 20, crops: {} } };
+const prDefault = { prenda: true, tam: 10, v: 'flex-start', h: 'flex-start', comp: true, mu: { on: true, pos: 'derecha', tam: 24, disp: 'cuadricula', lbl: true }, cp: { on: false, modo: 'junto', pos: 'abajo', h: 'flex-end', v: 'flex-end', disp: 'columna', tam: 40, alto: 0, lbl: true }, co: { on: false, modo: 'trozo', forma: 'cuadrado', tam: 20, crops: {} } };
 let pr = (() => { try { const g = JSON.parse(localStorage.getItem('tz-print') || '{}'); return { ...prDefault, ...g, mu: { ...prDefault.mu, ...(g.mu || {}) }, cp: { ...prDefault.cp, ...(g.cp || {}) }, co: { ...prDefault.co, ...(g.co || {}), crops: { ...(g.co?.crops || {}) } } }; } catch { return { ...prDefault, mu: { ...prDefault.mu }, cp: { ...prDefault.cp }, co: { ...prDefault.co, crops: {} } }; } })();
 const MU_POS = [['derecha', 'Derecha'], ['izquierda', 'Izquierda'], ['abajo', 'Abajo'], ['arriba', 'Arriba']];
 const MU_TAM = [[16, 'Pequeña'], [24, 'Mediana'], [34, 'Grande'], [48, 'Muy grande']];
@@ -713,10 +713,12 @@ function prLayout() {
   for (let i = 0; i < 5 && cps.length && (cw > limW || ch > limH); i++) { cpw *= Math.min(limW / cw, limH / ch) * 0.97; calcC(); }
   if (cps.length && cJunto) { if (cLado) area.w -= CG + cw; else area.h -= CG + ch; }
   const ms = prMuestras();
+  const solo = pr.prenda === false;                 // hoja solo con colores/muestras, sin la prenda
   let { w, h } = prMedidas();
   const ratio = w / h;
+  if (solo) { w = 0; h = 0; }
   const pos = pr.mu.pos, lado = pos === 'derecha' || pos === 'izquierda';
-  const GAP = 7;
+  const GAP = solo ? 0 : 7;
   let sw = Math.max(8, +pr.mu.tam || 24), sh, gs, cellH, et, gw = 0, gh = 0, filas = 1, cols = 1;
   const n = ms.length;
   const hayMu = ms.some((m) => !m.hex), hayCo = ms.some((m) => m.hex), sw0 = sw;
@@ -742,8 +744,8 @@ function prLayout() {
   calc();
   for (let i = 0; i < 5 && ms.length && (gw > area.w || gh > area.h); i++) { sw *= Math.min(area.w / gw, area.h / gh) * 0.97; calc(); }
   const extraW = ms.length && lado ? GAP + gw : 0, extraH = ms.length && !lado ? GAP + gh : 0;
-  let t = prTipo(w);
-  for (let i = 0; i < 4; i++) {           // si no cabe todo, se reduce la prenda (las muestras mantienen su tamaño)
+  let t = solo ? { ...prTipo(60), texto: 0, comp: '' } : prTipo(w);
+  for (let i = 0; i < 4 && !solo; i++) {           // si no cabe todo, se reduce la prenda (las muestras mantienen su tamaño)
     const k = Math.min(1, (area.w - extraW) / w, (area.h - extraH - t.texto) / h);
     if (k >= 0.999) break;
     w *= k; h = w / ratio; t = prTipo(w);
@@ -791,19 +793,20 @@ function prLayout() {
     acc += it.h + it.lb + cgap;
     return { x, y, w: cpw, h: it.h, fs: cfs, lblY: y + it.h + cfs * 0.45, lh: cfs * 1.2, nombre: it.lb ? String(it.c.nombre).toUpperCase() : '', src: it.c.foto };
   });
-  return { g: { x: gx, y: gy, w, h, t }, celdas, comps, sw, cpw, cwd, cph: comps[0]?.h || 0 };
+  return { g: { x: gx, y: gy, w, h, t }, celdas, comps, sw, cpw, cwd, cph: comps[0]?.h || 0, solo };
 }
 
 function hojaHTML() {
   const ref = findRef(prCtx.ref); const c = ref && findColor(ref, prCtx.colorId); if (!c) return '';
-  const { g, celdas, comps } = prLayout(); const t = g.t;
+  const { g, celdas, comps, solo } = prLayout(); const t = g.t;
   const mm = (v) => v.toFixed(2) + 'mm';
   const txt = (x, y, w, fs, lh) => `left:${mm(x)};top:${mm(y)};width:${mm(w)};font-size:${mm(fs)};line-height:${mm(lh)}`;
-  return `<div class="ps-page ps-abs">
+ const prenda = solo ? '' : `
     <div class="ps-txt ps-marca" style="${txt(g.x - 30, g.y, g.w + 60, t.fs, t.lh)}">${esc(ref.marca)}</div>
     <img class="ps-img" style="left:${mm(g.x)};top:${mm(g.y + t.lh + t.gap)};width:${mm(g.w)};height:${mm(g.h)}" src="${esc(prCtx.src || c.fotos.frente)}" alt="${esc(ref.ref)}">
     <div class="ps-txt ps-modelo" style="${txt(g.x - 30, g.y + t.lh + t.gap + g.h + t.gap, g.w + 60, t.fs, t.lh)}">${esc(ref.ref)}</div>
-    ${t.comp ? `<div class="ps-txt ps-comp" style="${txt(g.x - 30, g.y + 2 * t.lh + 2 * t.gap + g.h + t.gap * 0.3, g.w + 60, t.fsC, t.lhC)}">+ ${esc(t.comp)}</div>` : ''}
+    ${t.comp ? `<div class="ps-txt ps-comp" style="${txt(g.x - 30, g.y + 2 * t.lh + 2 * t.gap + g.h + t.gap * 0.3, g.w + 60, t.fsC, t.lhC)}">+ ${esc(t.comp)}</div>` : ''}`;
+  return `<div class="ps-page ps-abs">${prenda}
     ${celdas.map((m) => `${m.hex && !m.src ? `<div class="ps-mu ps-co" style="left:${mm(m.x)};top:${mm(m.y)};width:${mm(m.w)};height:${mm(m.h)};background:${esc(m.hex)}"></div>` : `<img class="ps-mu" style="left:${mm(m.x)};top:${mm(m.y)};width:${mm(m.w)};height:${mm(m.h)}" src="${esc(m.src)}" alt="">`}
       ${m.lineas.length ? `<div class="ps-txt ps-mu-lbl" style="${txt(m.x - 15, m.lblY, m.w + 30, m.fs, m.lh)}">${m.lineas.map(esc).join('<br>')}</div>` : ''}`).join('')}
     ${comps.map((m) => `<img class="ps-mu ps-cp" style="left:${mm(m.x)};top:${mm(m.y)};width:${mm(m.w)};height:${mm(m.h)}" src="${esc(m.src)}" alt="">
@@ -832,7 +835,8 @@ function prRender() {
   caja.style.setProperty('--pw', A4.w * pxPorMm * k + 'px');
   caja.style.setProperty('--ph', A4.h * pxPorMm * k + 'px');
   const L = prLayout();
-  $('#prInfo').textContent = `Foto: ${Math.round(L.g.w)} × ${Math.round(L.g.h)} mm`;
+  $('#prPrenda').checked = pr.prenda !== false;
+  $('#prInfo').textContent = L.solo ? (L.celdas.length || L.comps.length ? 'Solo colores: la prenda no se imprime.' : 'Activa «Incluir muestras» o «Sumar colores de la prenda» para que haya algo en la hoja.') : `Foto: ${Math.round(L.g.w)} × ${Math.round(L.g.h)} mm`;
   $('#prCompWrap').hidden = !ref.complemento;
   $('#prComp').checked = pr.comp !== false;
   $('#prCompTxt').textContent = ref.complemento || '';
@@ -909,7 +913,7 @@ async function prParaColor(id, fn) {
   Object.assign(prCtx, { colorId: id, src: d.url, ratio: d.ratio || 0.75 });
   try { return await fn(); } finally { Object.assign(prCtx, old); }
 }
-const prIds = () => { const ref = findRef(prCtx.ref); return prColores(ref).filter((c) => prCtx.ids.has(c.id)).map((c) => c.id); };
+const prIds = () => { const ref = findRef(prCtx.ref); if (pr.prenda === false) return [prCtx.colorId]; return prColores(ref).filter((c) => prCtx.ids.has(c.id)).map((c) => c.id); };
 function prCargarRatio() {
   const pedido = (prCtx.pedido = Symbol());
   prCtx.src = null;
@@ -932,6 +936,7 @@ function imprimir(ref) {
   prRender(); prCargarRatio();
 }
 
+$('#prPrenda').addEventListener('change', (e) => { pr.prenda = e.target.checked; if (!pr.prenda && !pr.mu.on && !pr.co.on) pr.co.on = true; prRender(); });
 $('#prTam').addEventListener('click', (e) => { const b = e.target.closest('[data-tam]'); if (b) { pr.tam = +b.dataset.tam; prRender(); } });
 $('#prRange').addEventListener('input', (e) => { pr.tam = +e.target.value; prRender(); });
 $('#prPos').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { pr.v = b.dataset.v; pr.h = b.dataset.h; prRender(); } });
@@ -1070,9 +1075,9 @@ async function hojaCanvas() {
   if (!c) throw new Error('Sin foto');
   const fuente = getComputedStyle(document.body).getPropertyValue('--sans') || 'sans-serif';
   try { await Promise.all([document.fonts.load(`600 40px Jost`), document.fonts.load(`500 40px Jost`)]); } catch {}
-  const { g, celdas, comps } = prLayout(); const t = g.t;
+  const { g, celdas, comps, solo } = prLayout(); const t = g.t;
   const imsC = await Promise.all(comps.map((m) => cargarImg(m.src).catch(() => null)));
-  const im = await cargarImg(prCtx.src || c.fotos.frente);
+  const im = solo ? null : await cargarImg(prCtx.src || c.fotos.frente);
   const ims = await Promise.all(celdas.map((m) => (m.src ? cargarImg(m.src).catch(() => null) : null)));
 
   const cv = document.createElement('canvas');
@@ -1083,11 +1088,13 @@ async function hojaCanvas() {
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   ctx.fillStyle = '#000'; ctx.textBaseline = 'middle';
   const cx = g.x + g.w / 2;
+  if (!solo) {
   ctx.font = `600 ${t.fs}px ${fuente}`;
   textoEspaciado(ctx, ref.marca.toUpperCase(), cx, g.y + t.lh / 2, t.fs * 0.35);
   ctx.drawImage(im, g.x, g.y + t.lh + t.gap, g.w, g.h);
   ctx.font = `500 ${t.fs}px ${fuente}`;
   textoEspaciado(ctx, String(ref.ref), cx, g.y + t.lh + t.gap + g.h + t.gap + t.lh / 2, t.fs * 0.2);
+  }
   if (t.comp) { ctx.font = `500 ${t.fsC}px ${fuente}`; textoEspaciado(ctx, '+ ' + t.comp, cx, g.y + 2 * t.lh + 2 * t.gap + g.h + t.gap * 0.3 + t.lhC / 2, t.fsC * 0.12); }
   celdas.forEach((m, i) => {
     if (ims[i]) dibujarCubriendo(ctx, ims[i], m.x, m.y, m.w, m.h);
