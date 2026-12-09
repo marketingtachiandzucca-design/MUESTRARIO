@@ -539,7 +539,7 @@ const POS_H = [['flex-start', 'Izquierda'], ['center', 'Centro'], ['flex-end', '
 const prDefault = { prenda: true, tam: 10, v: 'flex-start', h: 'flex-start', comp: true, mu: { on: true, pos: 'derecha', tam: 24, disp: 'cuadricula', lbl: true }, cp: { on: false, modo: 'junto', pos: 'abajo', h: 'flex-end', v: 'flex-end', disp: 'columna', tam: 40, alto: 0, lbl: true }, co: { on: false, modo: 'trozo', forma: 'cuadrado', tam: 20, crops: {} } };
 let pr = (() => { try { const g = JSON.parse(localStorage.getItem('tz-print') || '{}'); return { ...prDefault, ...g, mu: { ...prDefault.mu, ...(g.mu || {}) }, cp: { ...prDefault.cp, ...(g.cp || {}) }, co: { ...prDefault.co, ...(g.co || {}), crops: { ...(g.co?.crops || {}) } } }; } catch { return { ...prDefault, mu: { ...prDefault.mu }, cp: { ...prDefault.cp }, co: { ...prDefault.co, crops: {} } }; } })();
 const MU_POS = [['derecha', 'Derecha'], ['izquierda', 'Izquierda'], ['abajo', 'Abajo'], ['arriba', 'Arriba']];
-const MU_TAM = [[16, 'Pequeña'], [24, 'Mediana'], [34, 'Grande'], [48, 'Muy grande']];
+const MU_TAM = [[16, 'Pequeña'], [24, 'Mediana'], [34, 'Grande'], [48, 'Muy grande'], ['fill', 'Toda la hoja']];
 const CO_TAM = [[12, 'Pequeño'], [20, 'Mediano'], [30, 'Grande'], [42, 'Muy grande']];
 const CO_FORMA = [['cuadrado', 'Cuadrado'], ['rectangulo', 'Rectángulo']];
 const CP_TAM = [[25, 'Pequeño'], [40, 'Mediano'], [60, 'Grande'], [85, 'Muy grande']];
@@ -558,7 +558,8 @@ function etiquetasMuestras(ms, sw, gs) {
   const modo = muTexto();
   if (modo === 'no' || !ms.length) return { fs: 0, lh: 0, alto: 0, lineas: ms.map(() => []) };
   const maxW = sw + gs * 0.75;
-  let fs = Math.min(modo === 'numero' ? 8 : 6.5, Math.max(2.6, sw * (modo === 'numero' ? 0.2 : 0.15)));
+  const g = pr.mu.fill ? 1.8 : 1;
+  let fs = Math.min((modo === 'numero' ? 8 : 6.5) * g, Math.max(2.6, sw * (modo === 'numero' ? 0.2 : 0.15)));
   const una = ms.map((m) => [modo === 'numero' ? String(m.numero || '') : etiquetaMuestra(m)].filter(Boolean));
   const dos = ms.map((m) => [String(m.nombre || '').toUpperCase(), String(m.numero || '')].filter(Boolean));
   const ancho = (ls) => Math.max(...ls.flat().map((t) => anchoTexto(t, fs)));
@@ -722,10 +723,11 @@ function prLayout() {
   let sw = Math.max(8, +pr.mu.tam || 24), sh, gs, cellH, et, gw = 0, gh = 0, filas = 1, cols = 1;
   const n = ms.length;
   const hayMu = ms.some((m) => !m.hex), hayCo = ms.some((m) => m.hex), sw0 = sw;
-  let cwd = 0, chd = 0, cellW = sw;
+  let cwd = 0, chd = 0, cellW = sw, forceCols = 0;
+  const lim = { w: area.w, h: area.h };
   const calc = () => {
     sh = sw * 1.5;
-    cwd = (+pr.co.tam || 20) * sw / sw0; chd = pr.co.forma === 'rectangulo' ? cwd * 1.5 : cwd;
+    cwd = pr.mu.fill ? sw : (+pr.co.tam || 20) * sw / sw0; chd = pr.co.forma === 'rectangulo' ? cwd * 1.5 : cwd;
     cellW = Math.max(hayMu ? sw : 0, hayCo ? cwd : 0) || sw;
     const muH = ms.some((m) => !m.hex && m.forma !== 'cuadrado') ? sh : sw;
     const imgH = Math.max(hayMu ? muH : 0, hayCo ? chd : 0) || sh;
@@ -733,15 +735,28 @@ function prLayout() {
     et = etiquetasMuestras(ms, cellW, gs);
     cellH = imgH + et.alto;
     if (!n) { gw = gh = 0; return; }
-    const maxCols = Math.max(1, Math.floor((area.w + gs) / (cellW + gs)));
-    const maxFilas = Math.max(1, Math.floor((area.h + gs) / (cellH + gs)));
+    const maxCols = Math.max(1, Math.floor((lim.w + gs) / (cellW + gs)));
+    const maxFilas = Math.max(1, Math.floor((lim.h + gs) / (cellH + gs)));
     const disp = pr.mu.disp || 'cuadricula';
     if (disp === 'columna') { filas = Math.min(n, maxFilas); cols = Math.ceil(n / filas); }
     else if (disp === 'fila') { cols = Math.min(n, maxCols); filas = Math.ceil(n / cols); }
-    else { cols = Math.min(maxCols, Math.ceil(Math.sqrt(n))); filas = Math.ceil(n / cols); }
+    else { cols = forceCols ? Math.min(forceCols, maxCols) : Math.min(maxCols, Math.ceil(Math.sqrt(n))); filas = Math.ceil(n / cols); }
     gw = cols * cellW + (cols - 1) * gs; gh = filas * cellH + (filas - 1) * gs;
   };
   calc();
+  // «Toda la hoja»: se busca el tamaño más grande con el que las muestras caben en el espacio libre.
+  if (pr.mu.fill && n) {
+    const t0 = solo ? { texto: 0 } : prTipo(w);
+    lim.w = lado ? area.w - w - GAP : area.w; lim.h = lado ? area.h : area.h - (t0.texto + h) - GAP;
+    lim.w = Math.max(20, lim.w); lim.h = Math.max(20, lim.h);
+    const buscar = () => { let lo = 6, hi = 260; for (let i = 0; i < 26; i++) { sw = (lo + hi) / 2; calc(); (gw <= lim.w + 0.01 && gh <= lim.h + 0.01) ? (lo = sw) : (hi = sw); } sw = lo; calc(); return lo; };
+    if ((pr.mu.disp || 'cuadricula') === 'cuadricula') {
+      let mejor = 0, mc = 1;
+      for (let c = 1; c <= n; c++) { forceCols = c; const v = buscar(); if (v > mejor + 0.01) { mejor = v; mc = c; } }
+      forceCols = mc;
+    }
+    buscar();
+  }
   for (let i = 0; i < 5 && ms.length && (gw > area.w || gh > area.h); i++) { sw *= Math.min(area.w / gw, area.h / gh) * 0.97; calc(); }
   const extraW = ms.length && lado ? GAP + gw : 0, extraH = ms.length && !lado ? GAP + gh : 0;
   let t = solo ? { ...prTipo(60), texto: 0, comp: '' } : prTipo(w);
@@ -858,7 +873,7 @@ function prRender() {
     $('#prMuCarta').textContent = `carta ${cartaKey(ref.carta)}`;
     $('#prMuList').innerHTML = todas.map((m) => `<button type="button" data-mu="${m.id}" class="${prCtx.excl.has(m.id) ? '' : 'on'}"><img src="${esc(m.foto)}" alt="">${esc(etiquetaMuestra(m))}</button>`).join('');
     $('#prMuPos').innerHTML = MU_POS.map(([v, l]) => `<button type="button" data-mupos="${v}" class="${pr.mu.pos === v ? 'on' : ''}">${l}</button>`).join('');
-    $('#prMuTam').innerHTML = MU_TAM.map(([v, l]) => `<button type="button" data-mutam="${v}" class="${+pr.mu.tam === v ? 'on' : ''}">${l}</button>`).join('');
+    $('#prMuTam').innerHTML = MU_TAM.map(([v, l]) => `<button type="button" data-mutam="${v}" class="${v === 'fill' ? (pr.mu.fill ? 'on' : '') : (!pr.mu.fill && +pr.mu.tam === v ? 'on' : '')}">${l}</button>`).join('');
     $('#prMuDisp').innerHTML = MU_DISP.map(([v, l]) => `<button type="button" data-mudisp="${v}" class="${(pr.mu.disp || 'cuadricula') === v ? 'on' : ''}">${l}</button>`).join('');
     $('#prMuTxt').innerHTML = MU_TXT.map(([v, l]) => `<button type="button" data-mutxt="${v}" class="${muTexto() === v ? 'on' : ''}">${l}</button>`).join('');
     $('#prMuRange').value = pr.mu.tam;
@@ -1019,8 +1034,8 @@ $('#prMuDisp').addEventListener('click', (e) => { const b = e.target.closest('[d
 $('#prMuTxt').addEventListener('click', (e) => { const b = e.target.closest('[data-mutxt]'); if (b) { pr.mu.txt = b.dataset.mutxt; prRender(); } });
 $('#prComp').addEventListener('change', (e) => { pr.comp = e.target.checked; prRender(); });
 $('#prMuPos').addEventListener('click', (e) => { const b = e.target.closest('[data-mupos]'); if (b) { pr.mu.pos = b.dataset.mupos; prRender(); } });
-$('#prMuTam').addEventListener('click', (e) => { const b = e.target.closest('[data-mutam]'); if (b) { pr.mu.tam = +b.dataset.mutam; prRender(); } });
-$('#prMuRange').addEventListener('input', (e) => { pr.mu.tam = +e.target.value; prRender(); });
+$('#prMuTam').addEventListener('click', (e) => { const b = e.target.closest('[data-mutam]'); if (b) { if (b.dataset.mutam === 'fill') pr.mu.fill = true; else { pr.mu.fill = false; pr.mu.tam = +b.dataset.mutam; } prRender(); } });
+$('#prMuRange').addEventListener('input', (e) => { pr.mu.fill = false; pr.mu.tam = +e.target.value; prRender(); });
 $('#prColorList').addEventListener('click', (e) => {
   const b = e.target.closest('[data-pc]'); if (!b) return; const id = b.dataset.pc;
   if (prCtx.ids.has(id) && prCtx.ids.size > 1) { prCtx.ids.delete(id); if (prCtx.colorId === id) prCtx.colorId = [...prCtx.ids][0]; }
