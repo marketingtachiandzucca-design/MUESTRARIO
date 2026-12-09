@@ -241,6 +241,7 @@ function restaurarEn(s, pid) {
     c.muestras.push(p.data);
   } else if (!ref) return 'La referencia de este elemento ya no existe. Restaura primero la referencia.';
   else if (p.tipo === 'color') { if (ref.colores.some((c) => c.id === p.data.id)) p.data.id = 'c' + uid(); ref.colores.push(p.data); }
+  else if (p.tipo === 'complemento') { ref.complementos = ref.complementos || []; if (ref.complementos.some((c) => c.id === p.data.id)) p.data.id = 'k' + uid(); ref.complementos.push(p.data); }
   else if (p.tipo === 'nota') (ref.notas = ref.notas || []).push(p.data);
   else if (p.tipo === 'foto') {
     const c = ref.colores.find((x) => x.id === p.colorId); if (!c) return 'El color de esta foto ya no existe. Restaura primero el color.';
@@ -280,7 +281,7 @@ const curVista = (ref) => ui.vista[ref.id] || 'frente';
 function refMatches(r) {
   if (ui.marca !== 'todas' && r.marca !== ui.marca) return false;
   if (!ui.q) return true;
-  const hay = [r.ref, r.nombre, r.marca, r.carta, r.composicion, r.complemento, ...(r.colores || []).map((c) => c.nombre)].join(' ').toLowerCase();
+  const hay = [r.ref, r.nombre, r.marca, r.carta, r.composicion, r.complemento, ...(r.complementos || []).map((c) => c.nombre), ...(r.colores || []).map((c) => c.nombre)].join(' ').toLowerCase();
   return ui.q.split(/\s+/).every((w) => hay.includes(w));
 }
 
@@ -390,6 +391,14 @@ function refHTML(ref) {
           ${muestrasDe(ref).map((m) => `<button class="muestra" data-act="edit-muestra" data-m="${m.id}" title="${esc(etiquetaMuestra(m))}">
             <span class="mu-img">${m.foto ? `<img src="${esc(m.foto)}" alt="" loading="lazy">` : ''}</span><span class="mu-lbl">${esc(m.nombre)}<b>${esc(m.numero)}</b></span></button>`).join('')}
           <button class="muestra add" data-act="add-muestra" title="Añadir muestra de color a la carta"><span class="mu-img">+</span><span class="mu-lbl">Muestra</span></button>
+        </div>
+      </div>
+      <div class="muestras-box">
+        <div class="label">Complementos</div>
+        <div class="muestras">
+          ${(ref.complementos || []).map((c) => `<button class="muestra comp-item" data-act="edit-comp" data-m="${c.id}" title="${esc(c.nombre || 'Complemento')}">
+            <span class="mu-img">${c.foto ? `<img src="${esc(c.foto)}" alt="" loading="lazy">` : ''}</span><span class="mu-lbl">${esc(c.nombre)}</span></button>`).join('')}
+          <button class="muestra comp-item add" data-act="add-comp" title="Añadir complemento a esta referencia"><span class="mu-img">+</span><span class="mu-lbl">Complemento</span></button>
         </div>
       </div>
       <div class="ref-actions">
@@ -503,10 +512,12 @@ const A4 = { w: 210, h: 297, m: 12 };
 const TAMANOS = [[10, '10 %'], [25, '25 %'], [50, '50 %'], [75, '75 %'], [100, 'Hoja completa']];
 const POS_V = [['flex-start', 'Arriba'], ['center', 'Centro'], ['flex-end', 'Abajo']];
 const POS_H = [['flex-start', 'Izquierda'], ['center', 'Centro'], ['flex-end', 'Derecha']];
-const prDefault = { tam: 10, v: 'flex-start', h: 'flex-start', comp: true, mu: { on: true, pos: 'derecha', tam: 24, disp: 'cuadricula', lbl: true } };
-let pr = (() => { try { const g = JSON.parse(localStorage.getItem('tz-print') || '{}'); return { ...prDefault, ...g, mu: { ...prDefault.mu, ...(g.mu || {}) } }; } catch { return { ...prDefault, mu: { ...prDefault.mu } }; } })();
+const prDefault = { tam: 10, v: 'flex-start', h: 'flex-start', comp: true, mu: { on: true, pos: 'derecha', tam: 24, disp: 'cuadricula', lbl: true }, cp: { on: false, pos: 'abajo', tam: 40, lbl: true } };
+let pr = (() => { try { const g = JSON.parse(localStorage.getItem('tz-print') || '{}'); return { ...prDefault, ...g, mu: { ...prDefault.mu, ...(g.mu || {}) }, cp: { ...prDefault.cp, ...(g.cp || {}) } }; } catch { return { ...prDefault, mu: { ...prDefault.mu }, cp: { ...prDefault.cp } }; } })();
 const MU_POS = [['derecha', 'Derecha'], ['izquierda', 'Izquierda'], ['abajo', 'Abajo'], ['arriba', 'Arriba']];
 const MU_TAM = [[16, 'Pequeña'], [24, 'Mediana'], [34, 'Grande'], [48, 'Muy grande']];
+const CP_TAM = [[25, 'Pequeño'], [40, 'Mediano'], [60, 'Grande'], [85, 'Muy grande']];
+const cpRatio = {}; // alto/ancho de cada foto de complemento (se mide al cargar)
 const MU_DISP = [['cuadricula', 'Cuadrícula'], ['columna', 'Columna'], ['fila', 'Fila']];
 // Mide texto en mm (misma fuente que la hoja) para que los nombres no se amontonen.
 const medidor = document.createElement('canvas').getContext('2d');
@@ -529,7 +540,7 @@ function etiquetasMuestras(ms, sw, gs) {
   const lh = fs * 1.2;
   return { fs, lh, alto: fs * 0.45 + nl * lh, lineas };
 }
-const prCtx = { ref: null, colorId: null, ratio: 0.75, src: null, excl: new Set() };
+const prCtx = { ref: null, colorId: null, ratio: 0.75, src: null, excl: new Set(), exclC: new Set() };
 
 // Tipografía proporcional al ancho de la foto (mm): legible en pequeño, sin exagerar en grande.
 function prComplemento() {
@@ -606,6 +617,11 @@ function prMedidas() {
   return { w: +w.toFixed(1), h: +h.toFixed(1) };
 }
 
+function prComps() {
+  const ref = findRef(prCtx.ref);
+  if (!ref || !pr.cp.on) return [];
+  return (ref.complementos || []).filter((c) => c.foto && !prCtx.exclC.has(c.id));
+}
 function prMuestras() {
   const ref = findRef(prCtx.ref);
   if (!ref || !pr.mu.on) return [];
@@ -615,7 +631,24 @@ function prMuestras() {
 // Composición completa de la hoja en mm: prenda (marca, foto, modelo) + muestras de color.
 // La usan por igual la vista previa, la impresión y la descarga.
 function prLayout() {
-  const area = { x: A4.m, y: A4.m, w: A4.w - 2 * A4.m, h: A4.h - 2 * A4.m };
+  const area0 = { x: A4.m, y: A4.m, w: A4.w - 2 * A4.m, h: A4.h - 2 * A4.m };
+  const area = { ...area0 };
+  // Bloque de complementos (fotos): se coloca a un lado de todo el conjunto (prenda + muestras).
+  const cps = prComps(), cpos = pr.cp.pos, cLado = cpos === 'derecha' || cpos === 'izquierda', CG = 7;
+  let cpw = Math.max(10, +pr.cp.tam || 40), cw = 0, ch = 0, cfs = 0, cgap = 4, cItems = [];
+  const calcC = () => {
+    cfs = Math.min(5, Math.max(2.6, cpw * 0.09));
+    const lb = (c) => (pr.cp.lbl && c.nombre ? cfs * 1.8 : 0);
+    cItems = cps.map((c) => ({ c, h: cpw * Math.min(2.5, Math.max(0.3, cpRatio[c.foto] || 1)), lb: lb(c) }));
+    if (!cItems.length) { cw = ch = 0; return; }
+    if (cLado) { cw = cpw; ch = cItems.reduce((a, i) => a + i.h + i.lb, 0) + cgap * (cItems.length - 1); }
+    else { cw = cpw * cItems.length + cgap * (cItems.length - 1); ch = Math.max(...cItems.map((i) => i.h + i.lb)); }
+  };
+  calcC();
+  for (let i = 0; i < 5 && cps.length && (cw > (cLado ? area0.w * 0.45 : area0.w) || ch > (cLado ? area0.h : area0.h * 0.45)); i++) {
+    cpw *= Math.min((cLado ? area0.w * 0.45 : area0.w) / cw, (cLado ? area0.h : area0.h * 0.45) / ch) * 0.97; calcC();
+  }
+  if (cps.length) { if (cLado) area.w -= CG + cw; else area.h -= CG + ch; }
   const ms = prMuestras();
   let { w, h } = prMedidas();
   const ratio = w / h;
@@ -649,7 +682,19 @@ function prLayout() {
   const W = lado ? w + extraW : Math.max(w, gw);
   const H = lado ? Math.max(Hg, gh) : Hg + extraH;
   const off = (v, libre) => (v === 'center' ? libre / 2 : v === 'flex-end' ? libre : 0);
-  const X = area.x + off(pr.h, area.w - W), Y = area.y + off(pr.v, area.h - H);
+  const TW = !cps.length ? W : cLado ? W + CG + cw : Math.max(W, cw);
+  const TH = !cps.length ? H : cLado ? Math.max(H, ch) : H + CG + ch;
+  const X0 = area0.x + off(pr.h, area0.w - TW), Y0 = area0.y + off(pr.v, area0.h - TH);
+  let X = X0, Y = Y0, kx = 0, ky = 0;
+  if (cps.length) {
+    if (cLado) {
+      Y = Y0 + (TH - H) / 2; ky = Y0 + (TH - ch) / 2;
+      if (cpos === 'derecha') { X = X0; kx = X0 + W + CG; } else { kx = X0; X = X0 + cw + CG; }
+    } else {
+      X = X0 + (TW - W) / 2; kx = X0 + (TW - cw) / 2;
+      if (cpos === 'abajo') { Y = Y0; ky = Y0 + H + CG; } else { ky = Y0; Y = Y0 + ch + CG; }
+    }
+  }
   let gx, gy, mx, my;
   if (lado) {
     gy = Y + (H - Hg) / 2; my = Y + (H - gh) / 2;
@@ -667,12 +712,18 @@ function prLayout() {
     const y = my + f * (cellH + gs);
     return { x, y, w: sw, h: sh, fs: et.fs, lh: et.lh, lblY: y + sh + et.fs * 0.45, lineas: et.lineas[i], src: m.foto };
   });
-  return { g: { x: gx, y: gy, w, h, t }, celdas, sw };
+  let acc = 0;
+  const comps = cItems.map((it, i) => {
+    const x = cLado ? kx : kx + i * (cpw + cgap), y = cLado ? ky + acc : ky;
+    acc += it.h + it.lb + cgap;
+    return { x, y, w: cpw, h: it.h, fs: cfs, lblY: y + it.h + cfs * 0.45, lh: cfs * 1.2, nombre: it.lb ? String(it.c.nombre).toUpperCase() : '', src: it.c.foto };
+  });
+  return { g: { x: gx, y: gy, w, h, t }, celdas, comps, sw, cpw };
 }
 
 function hojaHTML() {
   const ref = findRef(prCtx.ref); const c = ref && findColor(ref, prCtx.colorId); if (!c) return '';
-  const { g, celdas } = prLayout(); const t = g.t;
+  const { g, celdas, comps } = prLayout(); const t = g.t;
   const mm = (v) => v.toFixed(2) + 'mm';
   const txt = (x, y, w, fs, lh) => `left:${mm(x)};top:${mm(y)};width:${mm(w)};font-size:${mm(fs)};line-height:${mm(lh)}`;
   return `<div class="ps-page ps-abs">
@@ -682,10 +733,20 @@ function hojaHTML() {
     ${t.comp ? `<div class="ps-txt ps-comp" style="${txt(g.x - 30, g.y + 2 * t.lh + 2 * t.gap + g.h + t.gap * 0.3, g.w + 60, t.fsC, t.lhC)}">+ ${esc(t.comp)}</div>` : ''}
     ${celdas.map((m) => `<img class="ps-mu" style="left:${mm(m.x)};top:${mm(m.y)};width:${mm(m.w)};height:${mm(m.h)}" src="${esc(m.src)}" alt="">
       ${m.lineas.length ? `<div class="ps-txt ps-mu-lbl" style="${txt(m.x - 15, m.lblY, m.w + 30, m.fs, m.lh)}">${m.lineas.map(esc).join('<br>')}</div>` : ''}`).join('')}
+    ${comps.map((m) => `<img class="ps-mu ps-cp" style="left:${mm(m.x)};top:${mm(m.y)};width:${mm(m.w)};height:${mm(m.h)}" src="${esc(m.src)}" alt="">
+      ${m.nombre ? `<div class="ps-txt ps-mu-lbl" style="${txt(m.x - 15, m.lblY, m.w + 30, m.fs, m.lh)}">${esc(m.nombre)}</div>` : ''}`).join('')}
   </div>`;
 }
 
+async function prCargarRatiosC() {
+  const ref = findRef(prCtx.ref); if (!ref) return;
+  const faltan = (ref.complementos || []).filter((c) => c.foto && !cpRatio[c.foto]);
+  if (!faltan.length) return;
+  await Promise.all(faltan.map(async (c) => { try { const im = await cargarImg(c.foto); cpRatio[c.foto] = im.naturalHeight / im.naturalWidth; } catch { cpRatio[c.foto] = 1; } }));
+  if ($('#printDialog').open) prRender();
+}
 function prRender() {
+  prCargarRatiosC();
   const ref = findRef(prCtx.ref);
   const prev = $('#printPreview');
   prev.innerHTML = hojaHTML();
@@ -716,6 +777,18 @@ function prRender() {
     $('#prMuRange').value = pr.mu.tam;
     $('#prMuVal').textContent = `${Math.round(L.sw)} × ${Math.round(L.sw * 1.5)} mm`;
   }
+  const cpAll = (ref.complementos || []).filter((c) => c.foto);
+  $('#prCpWrap').hidden = !cpAll.length;
+  if (cpAll.length) {
+    $('#prCpOn').checked = !!pr.cp.on;
+    $('#prCpOpts').hidden = !pr.cp.on;
+    $('#prCpList').innerHTML = cpAll.map((c) => `<button type="button" data-cp="${c.id}" class="${prCtx.exclC.has(c.id) ? '' : 'on'}"><img src="${esc(c.foto)}" alt="">${esc(c.nombre || 'Complemento')}</button>`).join('');
+    $('#prCpPos').innerHTML = MU_POS.map(([v, l]) => `<button type="button" data-cppos="${v}" class="${pr.cp.pos === v ? 'on' : ''}">${l}</button>`).join('');
+    $('#prCpTam').innerHTML = CP_TAM.map(([v, l]) => `<button type="button" data-cptam="${v}" class="${+pr.cp.tam === v ? 'on' : ''}">${l}</button>`).join('');
+    $('#prCpLbl').checked = pr.cp.lbl !== false;
+    $('#prCpRange').value = pr.cp.tam;
+    $('#prCpVal').textContent = `${Math.round(L.cpw)} mm de ancho`;
+  }
   $('#prTam').innerHTML = TAMANOS.map(([v, l]) => `<button type="button" data-tam="${v}" class="${pr.tam === v ? 'on' : ''}">${l}</button>`).join('');
   $('#prRange').value = pr.tam; $('#prRangeVal').textContent = pr.tam >= 100 ? 'Hoja completa' : pr.tam + ' %';
   $('#prPos').innerHTML = POS_V.map(([v, lv]) => POS_H.map(([hh, lh]) =>
@@ -741,7 +814,7 @@ function imprimir(ref) {
   const cols = prColores(ref);
   if (!cols.length) { toast('Esta referencia no tiene foto frontal', true); return; }
   const sel = curColor(ref);
-  if (prCtx.ref !== ref.id) prCtx.excl = new Set();
+  if (prCtx.ref !== ref.id) { prCtx.excl = new Set(); prCtx.exclC = new Set(); }
   prCtx.ref = ref.id;
   prCtx.colorId = cols.find((c) => c.id === sel)?.id || cols[0].id;
   $('#printTitle').textContent = `Imprimir · Ref. ${ref.ref}`;
@@ -752,6 +825,12 @@ function imprimir(ref) {
 $('#prTam').addEventListener('click', (e) => { const b = e.target.closest('[data-tam]'); if (b) { pr.tam = +b.dataset.tam; prRender(); } });
 $('#prRange').addEventListener('input', (e) => { pr.tam = +e.target.value; prRender(); });
 $('#prPos').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { pr.v = b.dataset.v; pr.h = b.dataset.h; prRender(); } });
+$('#prCpOn').addEventListener('change', (e) => { pr.cp.on = e.target.checked; prRender(); });
+$('#prCpList').addEventListener('click', (e) => { const b = e.target.closest('[data-cp]'); if (!b) return; const id = b.dataset.cp; prCtx.exclC.has(id) ? prCtx.exclC.delete(id) : prCtx.exclC.add(id); prRender(); });
+$('#prCpLbl').addEventListener('change', (e) => { pr.cp.lbl = e.target.checked; prRender(); });
+$('#prCpPos').addEventListener('click', (e) => { const b = e.target.closest('[data-cppos]'); if (b) { pr.cp.pos = b.dataset.cppos; prRender(); } });
+$('#prCpTam').addEventListener('click', (e) => { const b = e.target.closest('[data-cptam]'); if (b) { pr.cp.tam = +b.dataset.cptam; prRender(); } });
+$('#prCpRange').addEventListener('input', (e) => { pr.cp.tam = +e.target.value; prRender(); });
 $('#prMuOn').addEventListener('change', (e) => { pr.mu.on = e.target.checked; prRender(); });
 $('#prMuList').addEventListener('click', (e) => { const b = e.target.closest('[data-mu]'); if (!b) return; const id = b.dataset.mu; prCtx.excl.has(id) ? prCtx.excl.delete(id) : prCtx.excl.add(id); prRender(); });
 $('#prMuDisp').addEventListener('click', (e) => { const b = e.target.closest('[data-mudisp]'); if (b) { pr.mu.disp = b.dataset.mudisp; prRender(); } });
@@ -797,11 +876,13 @@ function dibujarCubriendo(ctx, im, x, y, w, h) {
 }
 
 async function hojaCanvas() {
+  await prCargarRatiosC();
   const ref = findRef(prCtx.ref); const c = ref && findColor(ref, prCtx.colorId);
   if (!c) throw new Error('Sin foto');
   const fuente = getComputedStyle(document.body).getPropertyValue('--sans') || 'sans-serif';
   try { await Promise.all([document.fonts.load(`600 40px Jost`), document.fonts.load(`500 40px Jost`)]); } catch {}
-  const { g, celdas } = prLayout(); const t = g.t;
+  const { g, celdas, comps } = prLayout(); const t = g.t;
+  const imsC = await Promise.all(comps.map((m) => cargarImg(m.src).catch(() => null)));
   const im = await cargarImg(prCtx.src || c.fotos.frente);
   const ims = await Promise.all(celdas.map((m) => cargarImg(m.src).catch(() => null)));
 
@@ -823,6 +904,10 @@ async function hojaCanvas() {
     if (ims[i]) dibujarCubriendo(ctx, ims[i], m.x, m.y, m.w, m.h);
     ctx.font = `500 ${m.fs}px ${fuente}`;
     m.lineas.forEach((l, j) => textoEspaciado(ctx, l, m.x + m.w / 2, m.lblY + m.lh * (j + 0.5), m.fs * 0.08));
+  });
+  comps.forEach((m, i) => {
+    if (imsC[i]) ctx.drawImage(imsC[i], m.x, m.y, m.w, m.h);
+    if (m.nombre) { ctx.font = `500 ${m.fs}px ${fuente}`; textoEspaciado(ctx, m.nombre, m.x + m.w / 2, m.lblY + m.lh / 2, m.fs * 0.08); }
   });
   return { cv, nombre: `${ref.ref}_${slug(ref.marca)}_${slug(c.nombre)}_A4` };
 }
@@ -1062,6 +1147,49 @@ $('#muestraDialog').addEventListener('close', async () => {
   }
 });
 
+/* ---------- Complementos de la referencia: añadir / editar ---------- */
+let cpCtx = null;
+function abrirComp(ref, c) {
+  const f = $('#compForm'); f.reset();
+  cpCtx = { refId: ref.id, id: c?.id || null, foto: c?.foto || null, archivo: null };
+  $('#compTitle').textContent = c ? `Editar complemento · ref. ${ref.ref}` : `Nuevo complemento · ref. ${ref.ref}`;
+  $('#compDelete').hidden = !c;
+  if (c) f.nombre.value = c.nombre || '';
+  cpPintarFoto();
+  $('#compDialog').returnValue = ''; $('#compDialog').showModal();
+}
+function cpPintarFoto() {
+  const src = cpCtx.archivo ? URL.createObjectURL(cpCtx.archivo) : cpCtx.foto;
+  $('#compFoto').innerHTML = src ? `<img src="${esc(src)}" alt="">` : `${ICON.up}<span>Haz clic, arrastra o pega (Ctrl+V) la foto del complemento</span>`;
+}
+const cpFile = document.createElement('input'); cpFile.type = 'file'; cpFile.accept = 'image/*';
+cpFile.addEventListener('change', () => { if (cpFile.files[0]) { cpCtx.archivo = cpFile.files[0]; cpPintarFoto(); } cpFile.value = ''; });
+$('#compFoto').addEventListener('click', () => cpFile.click());
+$('#compFoto').addEventListener('dragover', (e) => e.preventDefault());
+$('#compFoto').addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f?.type.startsWith('image/')) { cpCtx.archivo = f; cpPintarFoto(); } });
+$('#compDialog').addEventListener('paste', (e) => { const f = imagenDelPortapapeles(e.clipboardData); if (f) { e.preventDefault(); cpCtx.archivo = f; cpPintarFoto(); } });
+$('#compDialog').addEventListener('close', async () => {
+  const rv = $('#compDialog').returnValue; const f = $('#compForm'); const { refId, id } = cpCtx;
+  if (rv === 'ok') {
+    const nombre = f.nombre.value.trim().toUpperCase();
+    let foto = cpCtx.foto;
+    try {
+      if (cpCtx.archivo) { toast('Subiendo complemento…'); foto = await Store.uploadFoto(await prepararImagen(cpCtx.archivo)); }
+    } catch (e) { toast(e.message || 'No se pudo subir la foto', true); return; }
+    mutate((s) => {
+      const r = s.refs.find((x) => x.id === refId); if (!r) return;
+      r.complementos = r.complementos || [];
+      const ex = id && r.complementos.find((c) => c.id === id);
+      if (ex) Object.assign(ex, { nombre, foto });
+      else r.complementos.push({ id: 'k' + uid(), nombre, foto });
+    }, id ? 'Complemento actualizado' : `Complemento ${nombre} añadido`.replace('  ', ' '));
+  } else if (rv === 'delete' && id) {
+    const r = findRef(refId); const c = (r?.complementos || []).find((x) => x.id === id);
+    if (c && (await confirmar(`¿Eliminar el complemento ${c.nombre || ''} de la ref. ${r.ref}?`)))
+      borrar({ tipo: 'complemento', refId, ref: r.ref, data: c }, (s) => { const rr = s.refs.find((x) => x.id === refId); if (rr) rr.complementos = (rr.complementos || []).filter((x) => x.id !== id); }, `Complemento ${c.nombre || ''} eliminado`);
+  }
+});
+
 let refEditId = null;
 function abrirRef(ref, galga) {
   const f = $('#refForm'); f.reset(); refEditId = ref?.id || null;
@@ -1137,6 +1265,8 @@ $('#catalog').addEventListener('click', async (e) => {
     case 'upload':
       uploadTarget = [ref.id, cid, vista]; $('#fileInput').click(); break;
     case 'paste': pegarDesdeBoton(ref.id, cid, vista); break;
+    case 'add-comp': abrirComp(ref, null); break;
+    case 'edit-comp': abrirComp(ref, (ref.complementos || []).find((c) => c.id === el.dataset.m)); break;
     case 'add-muestra': abrirMuestra(ref, null); break;
     case 'edit-muestra': abrirMuestra(ref, muestrasDe(ref).find((m) => m.id === el.dataset.m)); break;
     case 'download': {
@@ -1272,13 +1402,14 @@ $('#search').addEventListener('input', (e) => {
 });
 $('#addRefBtn').addEventListener('click', () => abrirRef(null, ui.galga !== 'todas' ? ui.galga : '3'));
 /* ---------- Diálogo de papelera y versiones ---------- */
-const TIPO_TXT = { ref: 'Referencia', color: 'Color', nota: 'Nota', foto: 'Foto', muestra: 'Muestra' };
+const TIPO_TXT = { ref: 'Referencia', color: 'Color', nota: 'Nota', foto: 'Foto', muestra: 'Muestra', complemento: 'Complemento' };
 function describir(p) {
   if (p.tipo === 'ref') return `<b>Ref. ${esc(p.ref)}</b> · ${esc(p.nombre || '')}`;
   if (p.tipo === 'color') return `<b>${esc(p.color)}</b> · ref. ${esc(p.ref)}`;
   if (p.tipo === 'nota') return `“${esc((p.data?.texto || '').slice(0, 90))}${(p.data?.texto || '').length > 90 ? '…' : ''}” · ref. ${esc(p.ref)}`;
   if (p.tipo === 'foto') return `${esc(p.vista)} · ${esc(p.color)} · ref. ${esc(p.ref)}`;
   if (p.tipo === 'muestra') return `<b>${esc(etiquetaMuestra(p.data || {}))}</b> · carta ${esc(p.carta)}`;
+  if (p.tipo === 'complemento') return `<b>${esc(p.data?.nombre || 'Complemento')}</b> · ref. ${esc(p.ref)}`;
   return '';
 }
 function renderPapelera() {
@@ -1288,7 +1419,7 @@ function renderPapelera() {
   const faltan = SEED().refs.filter((r) => !state.refs.some((x) => x.ref === r.ref) && !items.some((p) => p.tipo === 'ref' && p.ref === r.ref));
   $('#trashList').innerHTML = (items.length ? items.map((p) => `
     <li class="trash-item">
-      ${(p.tipo === 'foto' && p.url) || (p.tipo === 'muestra' && p.data?.foto) ? `<img src="${esc(p.url || p.data.foto)}" alt="">` : `<span class="trash-tipo">${TIPO_TXT[p.tipo] || ''}</span>`}
+      ${(p.tipo === 'foto' && p.url) || ((p.tipo === 'muestra' || p.tipo === 'complemento') && p.data?.foto) ? `<img src="${esc(p.url || p.data.foto)}" alt="">` : `<span class="trash-tipo">${TIPO_TXT[p.tipo] || ''}</span>`}
       <div class="trash-txt">${p.tipo === 'foto' ? '<span class="trash-tipo">Foto</span> ' : ''}${describir(p)}<time>${fmtFecha(p.fecha)}</time></div>
       <button class="btn primary small" data-restore="${p.id}">Recuperar</button>
     </li>`).join('') : '<li class="notes-empty">La papelera está vacía.</li>')
@@ -1340,6 +1471,7 @@ function normalizar(s) {
     ['ref', 'nombre', 'marca', 'carta', 'composicion', 'complemento'].forEach((k) => { r[k] = r[k] == null ? '' : String(r[k]); });
     r.galga = r.galga == null ? '' : String(r.galga);
     r.notas = Array.isArray(r.notas) ? r.notas : [];
+    r.complementos = (Array.isArray(r.complementos) ? r.complementos : []).filter(Boolean);
     r.colores = (Array.isArray(r.colores) ? r.colores : []).filter(Boolean);
     if (!r.colores.length) r.colores.push({ id: 'c' + uid(), nombre: 'SIN COLOR', hex: '#d9d4ca', fotos: {} });
     r.colores.forEach((c) => { c.id = c.id || 'c' + uid(); c.nombre = c.nombre || 'SIN COLOR'; c.hex = c.hex || '#d9d4ca'; c.fotos = c.fotos || {}; });

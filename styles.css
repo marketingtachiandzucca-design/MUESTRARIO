@@ -408,3 +408,8 @@ img{display:block;max-width:100%}
 
 .specs dd.comp{color:var(--gold);font-weight:500}
 .ps-comp{font-weight:500;letter-spacing:.12em;padding-left:.12em;text-transform:uppercase}
+
+/* complementos (fotos) */
+.comp-item .mu-img{background:#fff}
+.comp-item .mu-img img{object-fit:contain}
+.ps-cp{object-fit:contain}

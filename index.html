@@ -175,6 +175,25 @@
   </form>
 </dialog>
 
+<dialog id="compDialog" class="dlg">
+  <form method="dialog" id="compForm">
+    <h3 id="compTitle">Nuevo complemento</h3>
+    <div class="mu-form">
+      <div class="mu-foto" id="compFoto" tabindex="0"></div>
+      <div class="mu-campos">
+        <label>Nombre del complemento<input name="nombre" placeholder="CINTURÓN" autocomplete="off"></label>
+        <p class="pd-sub">El complemento se guarda sólo en esta referencia.</p>
+      </div>
+    </div>
+    <div class="dlg-actions">
+      <button value="delete" formnovalidate class="btn danger ghost" id="compDelete">Eliminar</button>
+      <span class="spacer"></span>
+      <button value="cancel" formnovalidate class="btn ghost">Cancelar</button>
+      <button value="ok" class="btn primary">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="confirmDialog" class="dlg small">
   <form method="dialog">
     <p id="confirmText"></p>
@@ -214,6 +233,18 @@
       </div>
       <div class="pd-group" id="prCompWrap">
         <label class="pd-check"><input type="checkbox" id="prComp"> Mostrar complemento en la hoja: <b id="prCompTxt"></b></label>
+      </div>
+      <div class="pd-group" id="prCpWrap">
+        <label class="pd-check"><input type="checkbox" id="prCpOn"> Incluir complementos (fotos)</label>
+        <div id="prCpOpts">
+          <div class="pd-mu-list" id="prCpList"></div>
+          <label class="pd-check" style="margin:10px 0 12px"><input type="checkbox" id="prCpLbl"> Mostrar nombre del complemento</label>
+          <div class="label">Ubicación de los complementos</div>
+          <div class="pd-chips" id="prCpPos"></div>
+          <div class="label" style="margin-top:12px">Tamaño de los complementos</div>
+          <div class="pd-chips" id="prCpTam"></div>
+          <div class="pd-range"><input type="range" id="prCpRange" min="10" max="100" step="1"><span id="prCpVal"></span></div>
+        </div>
       </div>
       <div class="pd-group" id="prMuWrap">
         <label class="pd-check"><input type="checkbox" id="prMuOn"> Incluir muestras de color <small id="prMuCarta"></small></label>
