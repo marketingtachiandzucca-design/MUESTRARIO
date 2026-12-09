@@ -440,3 +440,9 @@ img{display:block;max-width:100%}
 .tono-pick{cursor:crosshair}
 #tonoMarca{position:absolute;transform:translate(-50%,-50%);border:2px solid #fff;outline:2px solid var(--ink);border-radius:50%;pointer-events:none}
 .tono-nuevo{display:inline-block;width:38px;height:38px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.2);vertical-align:middle}
+/* muestra: elegir trozo */
+.mu-foto.big{width:100%;height:150px}
+.mu-view{max-height:300px}
+#muBox{position:absolute;border:2px solid #fff;outline:2px solid var(--ink);box-shadow:0 0 0 9999px rgba(0,0,0,.35);pointer-events:none}
+#muPick{cursor:crosshair;touch-action:none}
+.muestra.cuad .mu-img{height:58px}

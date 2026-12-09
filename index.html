@@ -167,14 +167,28 @@
 <dialog id="muestraDialog" class="dlg">
   <form method="dialog" id="muestraForm">
     <h3 id="muestraTitle">Nueva muestra</h3>
-    <div class="mu-form">
-      <div class="mu-foto" id="muestraFoto" tabindex="0"></div>
-      <div class="mu-campos">
-        <label>Nombre del color<input name="nombre" placeholder="KAKI" autocomplete="off"></label>
-        <label>Número<input name="numero" placeholder="23" autocomplete="off"></label>
-        <p class="pd-sub">La muestra se comparte con todas las referencias de esta carta.</p>
-      </div>
+    <div class="grid2">
+      <label>Nombre del color<input name="nombre" list="listaNombres" placeholder="KAKI" autocomplete="off"></label>
+      <label>Número<input name="numero" list="listaNumeros" placeholder="23" autocomplete="off"></label>
     </div>
+    <datalist id="listaNombres"></datalist><datalist id="listaNumeros"></datalist>
+    <p class="pd-sub" style="margin:0">Al escribir el color sale su número, y al escribir el número sale el color.</p>
+    <div class="mu-foto big" id="muestraFoto" tabindex="0"></div>
+    <div id="muCrop" hidden>
+      <div class="label">Forma del trozo</div>
+      <div class="pd-chips" id="muForma"></div>
+      <div class="co-zoom">
+        <button type="button" id="muMenos" class="btn ghost small" title="Alejar la foto">−</button>
+        <input type="range" id="muVista" min="1" max="8" step="1">
+        <button type="button" id="muMas" class="btn ghost small" title="Acercar la foto">+</button>
+        <span>Acercar foto</span>
+      </div>
+      <div class="co-view mu-view" id="muView"><div class="co-pick" id="muPick"><img id="muImg" alt="" draggable="false"><div id="muBox"></div></div></div>
+      <small class="pd-info">Toca o arrastra sobre la foto para mover el recuadro: eso es lo que se guarda como muestra.</small>
+      <div class="pd-range"><input type="range" id="muTam" min="2" max="100" step="1"><span>Tamaño del recuadro</span></div>
+      <button type="button" id="muCambiar" class="btn ghost small">Cambiar foto</button>
+    </div>
+    <p class="pd-sub">La muestra se comparte con todas las referencias de esta carta.</p>
     <div class="dlg-actions">
       <button value="delete" formnovalidate class="btn danger ghost" id="muestraDelete">Eliminar</button>
       <span class="spacer"></span>
