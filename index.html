@@ -111,6 +111,7 @@
       <label>Carta de color<input name="carta" placeholder="C-1"></label>
     </div>
     <label>Composición<input name="composicion" placeholder="100% ACRÍLICO"></label>
+    <label>Complemento (si lo lleva)<input name="complemento" placeholder="CINTURÓN, BROCHE, PAÑUELO…" autocomplete="off"></label>
     <div class="grid2 only-new">
       <label>Color inicial<input name="color" placeholder="CRUDO" autocomplete="off"></label>
       <label>Tono<input name="hex" type="color" value="#efe6d2"></label>
@@ -211,10 +212,16 @@
         <div class="label">Posición en la hoja</div>
         <div class="pd-pos" id="prPos"></div>
       </div>
+      <div class="pd-group" id="prCompWrap">
+        <label class="pd-check"><input type="checkbox" id="prComp"> Mostrar complemento en la hoja: <b id="prCompTxt"></b></label>
+      </div>
       <div class="pd-group" id="prMuWrap">
         <label class="pd-check"><input type="checkbox" id="prMuOn"> Incluir muestras de color <small id="prMuCarta"></small></label>
         <div id="prMuOpts">
           <div class="pd-mu-list" id="prMuList"></div>
+          <div class="label">Orden de las muestras</div>
+          <div class="pd-chips" id="prMuDisp"></div>
+          <label class="pd-check" style="margin:10px 0 12px"><input type="checkbox" id="prMuLbl"> Mostrar nombre y número del color</label>
           <div class="label">Ubicación de las muestras</div>
           <div class="pd-chips" id="prMuPos"></div>
           <div class="label" style="margin-top:12px">Tamaño de las muestras</div>

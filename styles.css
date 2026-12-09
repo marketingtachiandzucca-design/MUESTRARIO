@@ -405,3 +405,6 @@ img{display:block;max-width:100%}
 .ps-mu{object-fit:cover}
 .ps-mu-lbl{font-weight:500;letter-spacing:.08em;text-transform:uppercase}
 .dlg label.pd-check{flex-direction:row;align-items:center;gap:8px;text-transform:none;letter-spacing:.02em;font-size:13px;color:var(--ink)}
+
+.specs dd.comp{color:var(--gold);font-weight:500}
+.ps-comp{font-weight:500;letter-spacing:.12em;padding-left:.12em;text-transform:uppercase}

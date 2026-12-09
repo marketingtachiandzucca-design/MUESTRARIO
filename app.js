@@ -280,7 +280,7 @@ const curVista = (ref) => ui.vista[ref.id] || 'frente';
 function refMatches(r) {
   if (ui.marca !== 'todas' && r.marca !== ui.marca) return false;
   if (!ui.q) return true;
-  const hay = [r.ref, r.nombre, r.marca, r.carta, r.composicion, ...(r.colores || []).map((c) => c.nombre)].join(' ').toLowerCase();
+  const hay = [r.ref, r.nombre, r.marca, r.carta, r.composicion, r.complemento, ...(r.colores || []).map((c) => c.nombre)].join(' ').toLowerCase();
   return ui.q.split(/\s+/).every((w) => hay.includes(w));
 }
 
@@ -373,6 +373,7 @@ function refHTML(ref) {
         <dt>Galga</dt><dd>${esc(ref.galga)}</dd>
         <dt>Carta</dt><dd>${esc(ref.carta || '—')}</dd>
         <dt>Composición</dt><dd>${esc(ref.composicion || '—')}</dd>
+        ${ref.complemento ? `<dt>Complemento</dt><dd class="comp">${esc(ref.complemento)}</dd>` : ''}
         <dt>Color</dt><dd>${cid === 'all' ? `Todos (${ref.colores.length})` : esc(color?.nombre || '—')}</dd>
       </dl>
       <div>
@@ -502,17 +503,44 @@ const A4 = { w: 210, h: 297, m: 12 };
 const TAMANOS = [[10, '10 %'], [25, '25 %'], [50, '50 %'], [75, '75 %'], [100, 'Hoja completa']];
 const POS_V = [['flex-start', 'Arriba'], ['center', 'Centro'], ['flex-end', 'Abajo']];
 const POS_H = [['flex-start', 'Izquierda'], ['center', 'Centro'], ['flex-end', 'Derecha']];
-const prDefault = { tam: 10, v: 'flex-start', h: 'flex-start', mu: { on: true, pos: 'derecha', tam: 24 } };
+const prDefault = { tam: 10, v: 'flex-start', h: 'flex-start', comp: true, mu: { on: true, pos: 'derecha', tam: 24, disp: 'cuadricula', lbl: true } };
 let pr = (() => { try { const g = JSON.parse(localStorage.getItem('tz-print') || '{}'); return { ...prDefault, ...g, mu: { ...prDefault.mu, ...(g.mu || {}) } }; } catch { return { ...prDefault, mu: { ...prDefault.mu } }; } })();
 const MU_POS = [['derecha', 'Derecha'], ['izquierda', 'Izquierda'], ['abajo', 'Abajo'], ['arriba', 'Arriba']];
 const MU_TAM = [[16, 'Pequeña'], [24, 'Mediana'], [34, 'Grande'], [48, 'Muy grande']];
+const MU_DISP = [['cuadricula', 'Cuadrícula'], ['columna', 'Columna'], ['fila', 'Fila']];
+// Mide texto en mm (misma fuente que la hoja) para que los nombres no se amontonen.
+const medidor = document.createElement('canvas').getContext('2d');
+function anchoTexto(txt, fs, peso = 500, espaciado = 0.08) {
+  medidor.font = `${peso} ${fs * 10}px Jost, ${getComputedStyle(document.body).getPropertyValue('--sans') || 'sans-serif'}`;
+  return medidor.measureText(txt).width / 10 + fs * espaciado * Math.max(0, [...txt].length - 1);
+}
+// Decide tamaño de letra y si el nombre va en una o dos líneas (nombre / número) según el ancho de la muestra.
+function etiquetasMuestras(ms, sw, gs) {
+  if (!pr.mu.lbl || !ms.length) return { fs: 0, lh: 0, alto: 0, lineas: ms.map(() => []) };
+  const maxW = sw + gs * 0.75;
+  let fs = Math.min(6.5, Math.max(2.6, sw * 0.15));
+  const una = ms.map((m) => [etiquetaMuestra(m)]);
+  const dos = ms.map((m) => [String(m.nombre || '').toUpperCase(), String(m.numero || '')].filter(Boolean));
+  const ancho = (ls) => Math.max(...ls.flat().map((t) => anchoTexto(t, fs)));
+  let lineas = ancho(una) <= maxW ? una : dos;
+  const w = ancho(lineas);
+  if (w > maxW) fs = Math.max(2, fs * maxW / w);
+  const nl = Math.max(...lineas.map((l) => l.length));
+  const lh = fs * 1.2;
+  return { fs, lh, alto: fs * 0.45 + nl * lh, lineas };
+}
 const prCtx = { ref: null, colorId: null, ratio: 0.75, src: null, excl: new Set() };
 
 // Tipografía proporcional al ancho de la foto (mm): legible en pequeño, sin exagerar en grande.
+function prComplemento() {
+  const ref = prCtx.ref && findRef(prCtx.ref);
+  return pr.comp !== false && ref?.complemento ? ref.complemento : '';
+}
 function prTipo(w) {
   const fs = Math.min(11, Math.max(4.6, w * 0.075)); // 4,6 mm ≈ 13 pt · 11 mm ≈ 31 pt
   const lh = fs * 1.2, gap = fs * 0.45;
-  return { fs, lh, gap, texto: 2 * lh + 2 * gap };
+  const fsC = fs * 0.72, lhC = fsC * 1.25, comp = prComplemento();
+  return { fs, lh, gap, fsC, lhC, comp, texto: 2 * lh + 2 * gap + (comp ? lhC + gap * 0.3 : 0) };
 }
 
 // Recorta el fondo sobrante alrededor de la prenda para que el texto quede pegado a ella.
@@ -593,13 +621,19 @@ function prLayout() {
   const ratio = w / h;
   const pos = pr.mu.pos, lado = pos === 'derecha' || pos === 'izquierda';
   const GAP = 7;
-  let sw = Math.max(8, +pr.mu.tam || 24), sh, fsS, lhS, gs, cellH, gw = 0, gh = 0, filas = 1, cols = 1;
+  let sw = Math.max(8, +pr.mu.tam || 24), sh, gs, cellH, et, gw = 0, gh = 0, filas = 1, cols = 1;
+  const n = ms.length;
   const calc = () => {
-    sh = sw * 1.5; fsS = Math.min(6.5, Math.max(3.2, sw * 0.15)); lhS = fsS * 1.25; gs = Math.max(3, sw * 0.18);
-    cellH = sh + fsS * 0.45 + lhS;
-    if (!ms.length) { gw = gh = 0; return; }
-    if (lado) { filas = Math.min(ms.length, Math.max(1, Math.floor((area.h + gs) / (cellH + gs)))); cols = Math.ceil(ms.length / filas); filas = Math.ceil(ms.length / cols); }
-    else { cols = Math.min(ms.length, Math.max(1, Math.floor((area.w + gs) / (sw + gs)))); filas = Math.ceil(ms.length / cols); }
+    sh = sw * 1.5; gs = Math.max(3, sw * 0.18);
+    et = etiquetasMuestras(ms, sw, gs);
+    cellH = sh + et.alto;
+    if (!n) { gw = gh = 0; return; }
+    const maxCols = Math.max(1, Math.floor((area.w + gs) / (sw + gs)));
+    const maxFilas = Math.max(1, Math.floor((area.h + gs) / (cellH + gs)));
+    const disp = pr.mu.disp || 'cuadricula';
+    if (disp === 'columna') { filas = Math.min(n, maxFilas); cols = Math.ceil(n / filas); }
+    else if (disp === 'fila') { cols = Math.min(n, maxCols); filas = Math.ceil(n / cols); }
+    else { cols = Math.min(maxCols, Math.ceil(Math.sqrt(n))); filas = Math.ceil(n / cols); }
     gw = cols * sw + (cols - 1) * gs; gh = filas * cellH + (filas - 1) * gs;
   };
   calc();
@@ -624,12 +658,14 @@ function prLayout() {
     gx = X + (W - w) / 2; mx = X + (W - gw) / 2;
     if (pos === 'abajo') { gy = Y; my = Y + Hg + GAP; } else { my = Y; gy = Y + gh + GAP; }
   }
+  // En orden: de izquierda a derecha y de arriba abajo (en «Columna», de arriba abajo).
+  const porColumna = (pr.mu.disp || 'cuadricula') === 'columna';
   const celdas = ms.map((m, i) => {
-    const c = lado ? Math.floor(i / filas) : i % cols;
-    const f = lado ? i % filas : Math.floor(i / cols);
-    let x = mx + c * (sw + gs);
-    if (!lado) { const enFila = Math.min(cols, ms.length - f * cols); x = mx + (gw - (enFila * sw + (enFila - 1) * gs)) / 2 + c * (sw + gs); }
-    return { x, y: my + f * (cellH + gs), w: sw, h: sh, fs: fsS, lh: lhS, lblY: my + f * (cellH + gs) + sh + fsS * 0.45, label: etiquetaMuestra(m), src: m.foto };
+    const c = porColumna ? Math.floor(i / filas) : i % cols;
+    const f = porColumna ? i % filas : Math.floor(i / cols);
+    const x = mx + c * (sw + gs);
+    const y = my + f * (cellH + gs);
+    return { x, y, w: sw, h: sh, fs: et.fs, lh: et.lh, lblY: y + sh + et.fs * 0.45, lineas: et.lineas[i], src: m.foto };
   });
   return { g: { x: gx, y: gy, w, h, t }, celdas, sw };
 }
@@ -643,8 +679,9 @@ function hojaHTML() {
     <div class="ps-txt ps-marca" style="${txt(g.x - 30, g.y, g.w + 60, t.fs, t.lh)}">${esc(ref.marca)}</div>
     <img class="ps-img" style="left:${mm(g.x)};top:${mm(g.y + t.lh + t.gap)};width:${mm(g.w)};height:${mm(g.h)}" src="${esc(prCtx.src || c.fotos.frente)}" alt="${esc(ref.ref)}">
     <div class="ps-txt ps-modelo" style="${txt(g.x - 30, g.y + t.lh + t.gap + g.h + t.gap, g.w + 60, t.fs, t.lh)}">${esc(ref.ref)}</div>
+    ${t.comp ? `<div class="ps-txt ps-comp" style="${txt(g.x - 30, g.y + 2 * t.lh + 2 * t.gap + g.h + t.gap * 0.3, g.w + 60, t.fsC, t.lhC)}">+ ${esc(t.comp)}</div>` : ''}
     ${celdas.map((m) => `<img class="ps-mu" style="left:${mm(m.x)};top:${mm(m.y)};width:${mm(m.w)};height:${mm(m.h)}" src="${esc(m.src)}" alt="">
-      <div class="ps-txt ps-mu-lbl" style="${txt(m.x - 15, m.lblY, m.w + 30, m.fs, m.lh)}">${esc(m.label)}</div>`).join('')}
+      ${m.lineas.length ? `<div class="ps-txt ps-mu-lbl" style="${txt(m.x - 15, m.lblY, m.w + 30, m.fs, m.lh)}">${m.lineas.map(esc).join('<br>')}</div>` : ''}`).join('')}
   </div>`;
 }
 
@@ -662,6 +699,9 @@ function prRender() {
   caja.style.setProperty('--ph', A4.h * pxPorMm * k + 'px');
   const L = prLayout();
   $('#prInfo').textContent = `Foto: ${Math.round(L.g.w)} × ${Math.round(L.g.h)} mm`;
+  $('#prCompWrap').hidden = !ref.complemento;
+  $('#prComp').checked = pr.comp !== false;
+  $('#prCompTxt').textContent = ref.complemento || '';
   const todas = muestrasDe(ref).filter((m) => m.foto);
   $('#prMuWrap').hidden = !todas.length;
   if (todas.length) {
@@ -671,6 +711,8 @@ function prRender() {
     $('#prMuList').innerHTML = todas.map((m) => `<button type="button" data-mu="${m.id}" class="${prCtx.excl.has(m.id) ? '' : 'on'}"><img src="${esc(m.foto)}" alt="">${esc(etiquetaMuestra(m))}</button>`).join('');
     $('#prMuPos').innerHTML = MU_POS.map(([v, l]) => `<button type="button" data-mupos="${v}" class="${pr.mu.pos === v ? 'on' : ''}">${l}</button>`).join('');
     $('#prMuTam').innerHTML = MU_TAM.map(([v, l]) => `<button type="button" data-mutam="${v}" class="${+pr.mu.tam === v ? 'on' : ''}">${l}</button>`).join('');
+    $('#prMuDisp').innerHTML = MU_DISP.map(([v, l]) => `<button type="button" data-mudisp="${v}" class="${(pr.mu.disp || 'cuadricula') === v ? 'on' : ''}">${l}</button>`).join('');
+    $('#prMuLbl').checked = pr.mu.lbl !== false;
     $('#prMuRange').value = pr.mu.tam;
     $('#prMuVal').textContent = `${Math.round(L.sw)} × ${Math.round(L.sw * 1.5)} mm`;
   }
@@ -712,6 +754,9 @@ $('#prRange').addEventListener('input', (e) => { pr.tam = +e.target.value; prRen
 $('#prPos').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { pr.v = b.dataset.v; pr.h = b.dataset.h; prRender(); } });
 $('#prMuOn').addEventListener('change', (e) => { pr.mu.on = e.target.checked; prRender(); });
 $('#prMuList').addEventListener('click', (e) => { const b = e.target.closest('[data-mu]'); if (!b) return; const id = b.dataset.mu; prCtx.excl.has(id) ? prCtx.excl.delete(id) : prCtx.excl.add(id); prRender(); });
+$('#prMuDisp').addEventListener('click', (e) => { const b = e.target.closest('[data-mudisp]'); if (b) { pr.mu.disp = b.dataset.mudisp; prRender(); } });
+$('#prMuLbl').addEventListener('change', (e) => { pr.mu.lbl = e.target.checked; prRender(); });
+$('#prComp').addEventListener('change', (e) => { pr.comp = e.target.checked; prRender(); });
 $('#prMuPos').addEventListener('click', (e) => { const b = e.target.closest('[data-mupos]'); if (b) { pr.mu.pos = b.dataset.mupos; prRender(); } });
 $('#prMuTam').addEventListener('click', (e) => { const b = e.target.closest('[data-mutam]'); if (b) { pr.mu.tam = +b.dataset.mutam; prRender(); } });
 $('#prMuRange').addEventListener('input', (e) => { pr.mu.tam = +e.target.value; prRender(); });
@@ -773,10 +818,11 @@ async function hojaCanvas() {
   ctx.drawImage(im, g.x, g.y + t.lh + t.gap, g.w, g.h);
   ctx.font = `500 ${t.fs}px ${fuente}`;
   textoEspaciado(ctx, String(ref.ref), cx, g.y + t.lh + t.gap + g.h + t.gap + t.lh / 2, t.fs * 0.2);
+  if (t.comp) { ctx.font = `500 ${t.fsC}px ${fuente}`; textoEspaciado(ctx, '+ ' + t.comp, cx, g.y + 2 * t.lh + 2 * t.gap + g.h + t.gap * 0.3 + t.lhC / 2, t.fsC * 0.12); }
   celdas.forEach((m, i) => {
     if (ims[i]) dibujarCubriendo(ctx, ims[i], m.x, m.y, m.w, m.h);
     ctx.font = `500 ${m.fs}px ${fuente}`;
-    textoEspaciado(ctx, m.label, m.x + m.w / 2, m.lblY + m.lh / 2, m.fs * 0.08);
+    m.lineas.forEach((l, j) => textoEspaciado(ctx, l, m.x + m.w / 2, m.lblY + m.lh * (j + 0.5), m.fs * 0.08));
   });
   return { cv, nombre: `${ref.ref}_${slug(ref.marca)}_${slug(c.nombre)}_A4` };
 }
@@ -1021,7 +1067,7 @@ function abrirRef(ref, galga) {
   const f = $('#refForm'); f.reset(); refEditId = ref?.id || null;
   $('#refDialogTitle').textContent = ref ? `Editar ref. ${ref.ref}` : 'Nueva referencia';
   f.querySelectorAll('.only-new').forEach((el) => (el.hidden = !!ref));
-  if (ref) ['ref', 'nombre', 'marca', 'galga', 'carta', 'composicion'].forEach((k) => (f[k].value = ref[k] || ''));
+  if (ref) ['ref', 'nombre', 'marca', 'galga', 'carta', 'composicion', 'complemento'].forEach((k) => (f[k].value = ref[k] || ''));
   else if (galga) f.galga.value = galga;
   tonoRef.refrescar();
   $('#refDialog').returnValue = ''; $('#refDialog').showModal();
@@ -1030,7 +1076,7 @@ $('#refDialog').addEventListener('close', () => {
   if ($('#refDialog').returnValue !== 'ok') return;
   const f = $('#refForm');
   const v = (k) => f[k].value.trim();
-  const datos = { ref: v('ref'), nombre: v('nombre').toUpperCase(), marca: v('marca'), galga: v('galga'), carta: v('carta').toUpperCase(), composicion: v('composicion').toUpperCase() };
+  const datos = { ref: v('ref'), nombre: v('nombre').toUpperCase(), marca: v('marca'), galga: v('galga'), carta: v('carta').toUpperCase(), composicion: v('composicion').toUpperCase(), complemento: v('complemento').toUpperCase() };
   if (refEditId) {
     const id = refEditId;
     mutate((s) => Object.assign(s.refs.find((r) => r.id === id) || {}, datos), 'Referencia actualizada');
@@ -1291,7 +1337,7 @@ function normalizar(s) {
   for (const k of Object.keys(s.cartas)) s.cartas[k].muestras = (s.cartas[k].muestras || []).filter(Boolean);
   for (const r of s.refs) {
     r.id = r.id || 'r' + uid();
-    ['ref', 'nombre', 'marca', 'carta', 'composicion'].forEach((k) => { r[k] = r[k] == null ? '' : String(r[k]); });
+    ['ref', 'nombre', 'marca', 'carta', 'composicion', 'complemento'].forEach((k) => { r[k] = r[k] == null ? '' : String(r[k]); });
     r.galga = r.galga == null ? '' : String(r.galga);
     r.notas = Array.isArray(r.notas) ? r.notas : [];
     r.colores = (Array.isArray(r.colores) ? r.colores : []).filter(Boolean);
