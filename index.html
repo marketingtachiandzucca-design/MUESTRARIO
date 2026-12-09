@@ -115,6 +115,7 @@
     <div class="grid2 only-new">
       <label>Color inicial<input name="color" placeholder="CRUDO" autocomplete="off"></label>
       <label>Tono<input name="hex" type="color" value="#efe6d2"></label>
+      <label>Número del color<input name="numero" placeholder="23" autocomplete="off" inputmode="numeric"></label>
     </div>
     <div class="tono-box only-new" data-tono-for="refForm"></div>
     <div class="dlg-actions">
@@ -130,6 +131,14 @@
     <div class="grid2">
       <label>Nombre del color<input name="nombre" placeholder="Escribe el color: MARINO, ROSA PALO…" autocomplete="off"></label>
       <label>Tono<input name="hex" type="color" value="#1f2a44"></label>
+    </div>
+    <div class="grid2">
+      <label>Número del color<input name="numero" placeholder="23" autocomplete="off" inputmode="numeric"></label>
+      <span class="pd-sub" style="align-self:end">El número es el mismo para todos los colores con este nombre.</span>
+    </div>
+    <div id="colorFotoWrap" class="color-foto" hidden>
+      <div class="label">Tono exacto: toca la foto en el punto que quieras copiar</div>
+      <img id="colorFotoImg" alt="" crossorigin="anonymous">
     </div>
     <div class="tono-box" data-tono-for="colorForm"></div>
     <div class="dlg-actions">
@@ -286,10 +295,23 @@
           <div class="label">Qué mostrar</div>
           <div class="pd-chips" id="prCoModo"></div>
           <div id="prCoPickWrap">
-            <div class="label" style="margin-top:12px">Elige el trozo de <select id="prCoSel" class="pd-sel"></select></div>
-            <div class="co-pick" id="prCoPick"><img id="prCoImg" alt="" draggable="false"><div id="prCoBox"></div></div>
-            <small class="pd-info">Toca o arrastra sobre la foto para mover el recuadro.</small>
-            <div class="pd-range"><input type="range" id="prCoZoom" min="4" max="60" step="1"><span>Tamaño del trozo</span></div>
+            <div class="label" style="margin-top:12px">Color a ajustar <select id="prCoSel" class="pd-sel"></select></div>
+            <div class="co-zoom">
+              <button type="button" id="prCoVistaMenos" class="btn ghost small" title="Alejar la foto">−</button>
+              <input type="range" id="prCoVista" min="1" max="8" step="0.5" title="Acercar la foto">
+              <button type="button" id="prCoVistaMas" class="btn ghost small" title="Acercar la foto">+</button>
+              <span>Acercar foto</span>
+            </div>
+            <div class="co-view" id="prCoView"><div class="co-pick" id="prCoPick"><img id="prCoImg" alt="" draggable="false"><div id="prCoBox"></div></div></div>
+            <small class="pd-info">Toca o arrastra sobre la foto para mover el recuadro. Con «Acercar foto» puedes llegar a un punto exacto.</small>
+            <div id="prCoTrozoOnly">
+              <div class="pd-range"><input type="range" id="prCoZoom" min="2" max="80" step="1"><span>Tamaño del recuadro</span></div>
+              <small class="pd-info">Recuadro pequeño = trozo más ampliado (zoom en el tejido).</small>
+            </div>
+            <div class="co-tono">
+              <label>Tono exacto <input type="color" id="prCoTono"></label> <small id="prCoHex"></small>
+              <button type="button" id="prCoTomar" class="btn ghost small">Tomar el tono del recuadro</button>
+            </div>
           </div>
           <div class="label" style="margin-top:12px">Forma</div>
           <div class="pd-chips" id="prCoForma"></div>

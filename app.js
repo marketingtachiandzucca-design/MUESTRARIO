@@ -267,6 +267,14 @@ const muestrasDe = (ref) => (state.cartas?.[cartaKey(ref.carta)]?.muestras) || [
 const etiquetaMuestra = (m) => [m.nombre, m.numero].filter(Boolean).join(' ').toUpperCase();
 
 const findRef = (id) => state.refs.find((r) => r.id === id);
+// El número de un color es siempre el mismo para el mismo nombre (en todas las referencias y cartas).
+const normNom = (n) => String(n || '').trim().toUpperCase().replace(/\s+/g, ' ');
+function numeroDeColor(nombre, st = state) {
+  const k = normNom(nombre); if (!k) return '';
+  for (const r of st.refs || []) for (const c of r.colores || []) if (normNom(c.nombre) === k && c.numero) return String(c.numero);
+  for (const ca of Object.values(st.cartas || {})) for (const m of ca.muestras || []) if (normNom(m.nombre) === k && m.numero) return String(m.numero);
+  return '';
+}
 const findColor = (ref, cid) => ref.colores.find((c) => c.id === cid);
 
 /* ---------------- Estado de la interfaz ---------------- */
@@ -361,7 +369,7 @@ function refHTML(ref) {
   const color = cid !== 'all' ? findColor(ref, cid) : null;
   const chips = ref.colores.map((c) =>
     `<button class="chip ${c.id === cid ? 'on' : ''}" data-act="pick-color" data-color="${c.id}" title="Ver en ${esc(c.nombre)}">
-       <span class="sw" style="background:${esc(c.hex)}"></span>${esc(c.nombre)}${c.id === cid ? `<span class="edit" data-act="edit-color" data-color="${c.id}" title="Editar color">✎</span>` : ''}
+       <span class="sw" style="background:${esc(c.hex)}"></span>${esc(c.nombre)}${c.numero ? ` <small class="cnum">${esc(c.numero)}</small>` : ''}${c.id === cid ? `<span class="edit" data-act="edit-color" data-color="${c.id}" title="Editar color">✎</span>` : ''}
      </button>`).join('');
   const notas = [...(ref.notas || [])].sort((a, b) => b.fecha.localeCompare(a.fecha));
   return `<article class="ref" data-id="${ref.id}">
@@ -663,7 +671,7 @@ function prMuestras() {
   if (!ref) return [];
   const mu = pr.mu.on ? muestrasDe(ref).filter((m) => m.foto && !prCtx.excl.has(m.id)) : [];
   // Colores ya creados en la prenda, sumados como cuadro de color liso.
-  const co = pr.co.on ? ref.colores.filter((c) => !prCtx.exclCo.has(c.id)).map((c) => ({ id: c.id, nombre: c.nombre, numero: '', hex: c.hex, src: pr.co.modo === 'trozo' && coFoto(c) ? coUrl(c) : null })) : [];
+  const co = pr.co.on ? ref.colores.filter((c) => !prCtx.exclCo.has(c.id)).map((c) => ({ id: c.id, nombre: c.nombre, hex: c.hex, numero: c.numero || '', src: pr.co.modo === 'trozo' && coFoto(c) ? coUrl(c) : null })) : [];
   return [...mu, ...co];
 }
 
@@ -818,7 +826,7 @@ function prRender() {
   $('#prMuList').hidden = !todas.length;
   $('#prCoOpts').hidden = !pr.co.on;
   $('#prCoOn').checked = !!pr.co.on;
-  $('#prCoList').innerHTML = ref.colores.map((c) => `<button type="button" data-co="${c.id}" class="${prCtx.exclCo.has(c.id) ? '' : 'on'}"><span class="sw" style="background:${esc(c.hex)}"></span>${esc(c.nombre)}</button>`).join('');
+  $('#prCoList').innerHTML = ref.colores.map((c) => `<button type="button" data-co="${c.id}" class="${prCtx.exclCo.has(c.id) ? '' : 'on'}"><span class="sw" style="background:${esc(c.hex)}"></span>${esc(c.nombre)}${c.numero ? ' ' + esc(c.numero) : ''}</button>`).join('');
   $('#prCoModo').innerHTML = [['trozo', 'Trozo de la prenda'], ['liso', 'Color liso']].map(([v, l]) => `<button type="button" data-comodo="${v}" class="${pr.co.modo === v ? 'on' : ''}">${l}</button>`).join('');
   prPickSync(ref);
   $('#prCoForma').innerHTML = CO_FORMA.map(([v, l]) => `<button type="button" data-coforma="${v}" class="${pr.co.forma === v ? 'on' : ''}">${l}</button>`).join('');
@@ -906,15 +914,18 @@ $('#prCpH').addEventListener('change', (e) => { const v = +e.target.value; pr.cp
 /* Selector del trozo: se arrastra el recuadro sobre la foto */
 function prPickSync(ref) {
   const con = ref.colores.filter((c) => coFoto(c));
-  $('#prCoPickWrap').hidden = pr.co.modo !== 'trozo' || !con.length;
-  if (pr.co.modo !== 'trozo' || !con.length) return;
+  $('#prCoPickWrap').hidden = !con.length;
+  $('#prCoTrozoOnly').hidden = pr.co.modo !== 'trozo';
+  if (!con.length) return;
   if (!con.some((c) => c.id === prCtx.coSel)) prCtx.coSel = (con.find((c) => c.id === prCtx.colorId) || con[0]).id;
   const sel = $('#prCoSel');
-  if (sel.dataset.ref !== ref.id) { sel.innerHTML = con.map((c) => `<option value="${c.id}">${esc(c.nombre)}</option>`).join(''); sel.dataset.ref = ref.id; }
+  sel.innerHTML = con.map((c) => `<option value="${c.id}">${esc(c.nombre)}${c.numero ? ' ' + esc(c.numero) : ''}</option>`).join('');
   sel.value = prCtx.coSel;
   const c = findColor(ref, prCtx.coSel), img = $('#prCoImg'), foto = coFoto(c);
   if (img.dataset.src !== foto) { img.dataset.src = foto; img.src = foto; }
   $('#prCoZoom').value = Math.round(coCrop(c).s * 100);
+  $('#prCoVista').value = prCtx.vista || 1; $('#prCoPick').style.width = (prCtx.vista || 1) * 100 + '%';
+  $('#prCoTono').value = /^#[0-9a-f]{6}$/i.test(c.hex) ? c.hex : '#cccccc'; $('#prCoHex').textContent = c.hex;
   prPickOverlay();
 }
 function prPickOverlay() {
@@ -933,6 +944,24 @@ function prPickMover(e) {
   cancelAnimationFrame(pickRaf); pickRaf = requestAnimationFrame(prRender);
 }
 $('#prCoImg').addEventListener('load', prPickOverlay);
+$('#prCoVista').addEventListener('input', (e) => { prCtx.vista = +e.target.value; $('#prCoPick').style.width = prCtx.vista * 100 + '%'; prPickOverlay(); });
+$('#prCoVistaMas').addEventListener('click', () => { prCtx.vista = Math.min(8, (prCtx.vista || 1) + 1); prRender(); });
+$('#prCoVistaMenos').addEventListener('click', () => { prCtx.vista = Math.max(1, (prCtx.vista || 1) - 1); prRender(); });
+// Tono exacto del color: a mano, o como promedio del trozo marcado en la foto.
+function prGuardarTono(hex) {
+  const id = prCtx.coSel;
+  return mutate((s) => { const r = s.refs.find((x) => x.id === prCtx.ref); const c = r && findColor(r, id); if (c) c.hex = hex; }, 'Tono del color guardado').then(prRender);
+}
+$('#prCoTono').addEventListener('change', (e) => prGuardarTono(e.target.value));
+$('#prCoTomar').addEventListener('click', async () => {
+  const ref = findRef(prCtx.ref); const c = ref && findColor(ref, prCtx.coSel); if (!c || !coFoto(c)) return;
+  const im = await cargarImg(coFoto(c)); const r = coRect(coCrop(c), im.naturalWidth, im.naturalHeight);
+  const cv = document.createElement('canvas'); cv.width = cv.height = 24; const x = cv.getContext('2d', { willReadFrequently: true });
+  x.drawImage(im, r.x, r.y, r.w, r.h, 0, 0, 24, 24);
+  const d = x.getImageData(0, 0, 24, 24).data; let R = 0, G = 0, B = 0, n = 0;
+  for (let i = 0; i < d.length; i += 4) { R += d[i]; G += d[i + 1]; B += d[i + 2]; n++; }
+  prGuardarTono('#' + [R, G, B].map((v) => Math.round(v / n).toString(16).padStart(2, '0')).join(''));
+});
 $('#prCoPick').addEventListener('pointerdown', (e) => { e.preventDefault(); $('#prCoPick').setPointerCapture(e.pointerId); $('#prCoPick').dataset.drag = '1'; prPickMover(e); });
 $('#prCoPick').addEventListener('pointermove', (e) => { if ($('#prCoPick').dataset.drag) prPickMover(e); });
 $('#prCoPick').addEventListener('pointerup', () => { delete $('#prCoPick').dataset.drag; });
@@ -1206,13 +1235,30 @@ function conectarTono(form, campoNombre) {
     const lista = sugerencias(nombre.value).filter((k) => k !== normColor(nombre.value));
     sug.innerHTML = lista.map((k) => `<button type="button" data-k="${k}"><span class="sw" style="background:${TONOS[k]}"></span>${k}</button>`).join('');
   };
-  nombre.addEventListener('input', () => pintar(true));
+  const num = form.numero;
+  nombre.addEventListener('input', () => {
+    pintar(true);
+    if (num && (!num.value || num.dataset.auto === '1')) { const n = numeroDeColor(nombre.value); num.value = n; num.dataset.auto = n ? '1' : ''; }
+  });
+  if (num) num.addEventListener('input', () => { num.dataset.auto = ''; });
   sug.addEventListener('click', (e) => {
     const b = e.target.closest('[data-k]'); if (!b) return;
     nombre.value = b.dataset.k; hex.value = TONOS[b.dataset.k]; pintar(false); nombre.focus();
   });
   return { refrescar: () => pintar(false) };
 }
+// Tono exacto: se toca la foto de la prenda y se toma el color de ese punto (promedio de una zona pequeña).
+$('#colorFotoImg').addEventListener('click', (e) => {
+  const img = e.currentTarget, rc = img.getBoundingClientRect(); if (!img.naturalWidth) return;
+  const px = (e.clientX - rc.left) / rc.width * img.naturalWidth, py = (e.clientY - rc.top) / rc.height * img.naturalHeight;
+  const r = Math.max(3, Math.round(Math.min(img.naturalWidth, img.naturalHeight) * 0.012));
+  const cv = document.createElement('canvas'); cv.width = cv.height = 2 * r; const x = cv.getContext('2d', { willReadFrequently: true });
+  x.drawImage(img, px - r, py - r, 2 * r, 2 * r, 0, 0, 2 * r, 2 * r);
+  const d = x.getImageData(0, 0, 2 * r, 2 * r).data; let R = 0, G = 0, B = 0, n = 0;
+  for (let i = 0; i < d.length; i += 4) { R += d[i]; G += d[i + 1]; B += d[i + 2]; n++; }
+  $('#colorForm').hex.value = '#' + [R, G, B].map((v) => Math.round(v / n).toString(16).padStart(2, '0')).join('');
+  toast('Tono tomado de la foto');
+});
 const tonoColor = conectarTono($('#colorForm'), 'nombre');
 const tonoRef = conectarTono($('#refForm'), 'color');
 
@@ -1416,7 +1462,7 @@ $('#refDialog').addEventListener('close', () => {
     const id = refEditId;
     mutate((s) => Object.assign(s.refs.find((r) => r.id === id) || {}, datos), 'Referencia actualizada');
   } else {
-    const nueva = { id: 'r' + uid(), ...datos, colores: [{ id: 'c' + uid(), nombre: v('color').toUpperCase() || 'SIN COLOR', hex: f.hex.value, fotos: {} }], notas: [] };
+    const nueva = { id: 'r' + uid(), ...datos, colores: [{ id: 'c' + uid(), nombre: v('color').toUpperCase() || 'SIN COLOR', hex: f.hex.value, numero: (f.numero.value || '').trim(), fotos: {} }], notas: [] };
     ui.galga = ui.galga === 'todas' ? 'todas' : datos.galga;
     mutate((s) => s.refs.push(nueva), 'Referencia creada').then(() => {
       document.querySelector(`.ref[data-id="${nueva.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1430,18 +1476,23 @@ function abrirColor(ref, color) {
   colorCtx = { refId: ref.id, colorId: color?.id || null };
   $('#colorDialogTitle').textContent = color ? `Editar color · ${ref.ref}` : `Nuevo color · ${ref.ref}`;
   $('#colorDeleteBtn').hidden = !color || ref.colores.length < 2;
-  if (color) { f.nombre.value = color.nombre; f.hex.value = color.hex; }
+  if (color) { f.nombre.value = color.nombre; f.hex.value = color.hex; f.numero.value = color.numero || ''; }
+  colorCtx.numAuto = !color || !color.numero;
+  const foto = color && (color.fotos?.frente || color.fotos?.espalda || color.fotos?.detalle);
+  $('#colorFotoWrap').hidden = !foto;
+  if (foto) { $('#colorFotoImg').src = foto; colorCtx.foto = foto; }
   tonoColor.refrescar();
   $('#colorDialog').returnValue = ''; $('#colorDialog').showModal();
 }
 $('#colorDialog').addEventListener('close', async () => {
   const rv = $('#colorDialog').returnValue; const f = $('#colorForm'); const { refId, colorId } = colorCtx;
   if (rv === 'ok') {
-    const nombre = f.nombre.value.trim().toUpperCase() || 'SIN COLOR'; const hex = f.hex.value;
-    if (colorId) mutate((s) => { const c = findColor(s.refs.find((r) => r.id === refId), colorId); if (c) Object.assign(c, { nombre, hex }); }, 'Color actualizado');
+    const nombre = f.nombre.value.trim().toUpperCase() || 'SIN COLOR'; const hex = f.hex.value; const numero = f.numero.value.trim();
+    const mismoNumero = (s) => { if (numero) for (const r of s.refs) for (const c of r.colores) if (normNom(c.nombre) === normNom(nombre)) c.numero = numero; };
+    if (colorId) mutate((s) => { const c = findColor(s.refs.find((r) => r.id === refId), colorId); if (c) Object.assign(c, { nombre, hex, numero }); mismoNumero(s); }, 'Color actualizado');
     else {
       const id = 'c' + uid(); ui.color[refId] = id; ui.vista[refId] = 'frente';
-      mutate((s) => s.refs.find((r) => r.id === refId)?.colores.push({ id, nombre, hex, fotos: {} }), `Color ${nombre} agregado`);
+      mutate((s) => { s.refs.find((r) => r.id === refId)?.colores.push({ id, nombre, hex, numero, fotos: {} }); mismoNumero(s); }, `Color ${nombre} agregado`);
     }
   } else if (rv === 'delete' && colorId) {
     const ref = findRef(refId); const c = findColor(ref, colorId);
