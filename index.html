@@ -171,6 +171,9 @@
       <label>Nombre del color<input name="nombre" list="listaNombres" placeholder="KAKI" autocomplete="off"></label>
       <label>Número<input name="numero" list="listaNumeros" placeholder="23" autocomplete="off"></label>
     </div>
+    <div class="label">Dónde se guarda esta muestra</div>
+    <div class="pd-chips" id="muAlcance"></div>
+    <p class="pd-sub" id="muAlcanceTxt" style="margin:0"></p>
     <datalist id="listaNombres"></datalist><datalist id="listaNumeros"></datalist>
     <p class="pd-sub" style="margin:0">Al escribir el color sale su número, y al escribir el número sale el color.</p>
     <div class="mu-foto big" id="muestraFoto" tabindex="0"></div>
@@ -195,7 +198,7 @@
       </div>
       <button type="button" id="muCambiar" class="btn ghost small">Cambiar foto</button>
     </div>
-    <p class="pd-sub">La muestra se comparte con todas las referencias de esta carta.</p>
+    <p class="pd-sub"></p>
     <div class="dlg-actions">
       <button value="delete" formnovalidate class="btn danger ghost" id="muestraDelete">Eliminar</button>
       <span class="spacer"></span>
@@ -263,6 +266,18 @@
       <button value="cancel" formnovalidate class="btn ghost">Cancelar</button>
       <span class="spacer"></span>
       <button value="ok" class="btn primary">Guardar tono</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="quitarMuDialog" class="dlg small">
+  <form method="dialog">
+    <p id="quitarMuTxt"></p>
+    <div class="dlg-actions" style="flex-wrap:wrap">
+      <button value="cancel" class="btn ghost">Cancelar</button>
+      <span class="spacer"></span>
+      <button value="ref" class="btn primary" id="quitarMuRef"></button>
+      <button value="carta" class="btn danger" id="quitarMuCarta"></button>
     </div>
   </form>
 </dialog>

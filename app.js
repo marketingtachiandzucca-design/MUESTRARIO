@@ -236,6 +236,9 @@ function restaurarEn(s, pid) {
   if (p.tipo === 'ref') {
     const r = p.data; if (s.refs.some((x) => x.id === r.id)) r.id = 'r' + uid();
     s.refs.push(r);
+  } else if (p.tipo === 'muestra' && p.propia) {
+    if (!ref) return 'La referencia de esta muestra ya no existe. Restaura primero la referencia.';
+    ref.muestras = ref.muestras || []; if (ref.muestras.some((m) => m.id === p.data.id)) p.data.id = 'm' + uid(); ref.muestras.push(p.data);
   } else if (p.tipo === 'muestra') {
     s.cartas = s.cartas || {};
     const c = (s.cartas[p.carta] = s.cartas[p.carta] || { muestras: [] });
@@ -264,7 +267,11 @@ function borrar(item, quitar, msg) {
 }
 
 const cartaKey = (c) => String(c || '').toUpperCase().replace(/\s+/g, '').replace(/^C(\d)/, 'C-$1');
-const muestrasDe = (ref) => (state.cartas?.[cartaKey(ref.carta)]?.muestras) || [];
+// Muestras de una referencia: las de su carta (compartidas) menos las que ocultó, más las propias de la referencia.
+const muestrasDe = (ref) => {
+  const ocultas = new Set(ref.muestrasOcultas || []);
+  return [...((state.cartas?.[cartaKey(ref.carta)]?.muestras) || []).filter((m) => !ocultas.has(m.id)), ...(ref.muestras || [])];
+};
 // proporción alto/ancho de una muestra (las antiguas eran verticales 1,5; las cuadradas 1)
 const muRatio = (m) => Math.min(2.5, Math.max(0.4, +m.ratio || (m.forma === 'cuadrado' ? 1 : m.forma === 'horizontal' ? 2 / 3 : 1.5)));
 const etiquetaMuestra = (m) => [m.nombre, m.numero].filter(Boolean).join(' ').toUpperCase();
@@ -1351,11 +1358,12 @@ function muRect(W, H) {
 }
 function abrirMuestra(ref, m) {
   const carta = cartaKey(ref.carta);
-  if (!carta) { toast('Primero asigna una carta a la referencia (Editar)', true); return; }
   const f = $('#muestraForm'); f.reset();
+  const propia = !!(m && (ref.muestras || []).some((x) => x.id === m.id));
   const forma = MU_FORMAS.some(([v]) => v === m?.forma) ? m.forma : (m?.ratio && !MU_ASP[m.forma] ? 'libre' : 'vertical');
-  muCtx = { carta, id: m?.id || null, foto: m?.foto || null, archivo: null, forma, crop: { x: 0.5, y: 0.5, s: 1, sh: 1 }, zoom: 1, sucio: false };
-  $('#muestraTitle').textContent = m ? `Editar muestra · carta ${carta}` : `Nueva muestra · carta ${carta}`;
+  muCtx = { refId: ref.id, refNum: ref.ref, carta, alcance: m ? (propia ? 'ref' : 'carta') : 'ref', propia, id: m?.id || null, foto: m?.foto || null, archivo: null, forma, crop: { x: 0.5, y: 0.5, s: 1, sh: 1 }, zoom: 1, sucio: false };
+  $('#muestraTitle').textContent = `${m ? 'Editar' : 'Nueva'} muestra · ref. ${ref.ref}`;
+  muAlcancePintar();
   $('#muestraDelete').hidden = !m;
   const k = coloresConocidos();
   $('#listaNombres').innerHTML = k.nom.map((n) => `<option value="${esc(n)}">`).join('');
@@ -1377,6 +1385,22 @@ $('#muestraForm').numero.addEventListener('input', (e) => {
   const n = nombreDeNumero(e.target.value); f.nombre.value = n; f.nombre.dataset.auto = n ? '1' : '';
 });
 $('#muestraForm').nombre.addEventListener('keydown', (e) => { if (e.key.length === 1 || e.key === 'Backspace') e.target.dataset.auto = ''; });
+function elegirQuitar(m, ref, carta) {
+  return new Promise((res) => {
+    const d = $('#quitarMuDialog'); $('#quitarMuTxt').innerHTML = `La muestra <b>${esc(etiquetaMuestra(m))}</b> es de la carta ${esc(carta)} y la usan todas sus referencias. ¿Qué quieres hacer?`;
+    $('#quitarMuRef').textContent = `Quitarla solo de la ref. ${ref.ref}`; $('#quitarMuCarta').textContent = `Eliminarla de toda la carta ${carta}`;
+    d.returnValue = ''; d.showModal();
+    d.addEventListener('close', () => res(d.returnValue === 'ref' || d.returnValue === 'carta' ? d.returnValue : null), { once: true });
+  });
+}
+function muAlcancePintar() {
+  const c = muCtx.carta;
+  $('#muAlcance').innerHTML = [['ref', 'Solo esta referencia'], ['carta', c ? `Toda la carta ${c}` : 'Toda la carta (sin carta asignada)']].map(([v, l]) => `<button type="button" data-mua="${v}" class="${muCtx.alcance === v ? 'on' : ''}">${l}</button>`).join('');
+  $('#muAlcanceTxt').textContent = muCtx.alcance === 'carta'
+    ? `Se guarda en la carta ${c || ''} y la verán TODAS las referencias de esa carta. Si la cambias o la borras, cambia en todas.`
+    : 'Solo se guarda en esta referencia. Las demás prendas no cambian.';
+}
+$('#muAlcance').addEventListener('click', (e) => { const b = e.target.closest('[data-mua]'); if (b) { muCtx.alcance = b.dataset.mua; muAlcancePintar(); } });
 function muFuente() { return muCtx.archivo ? (muCtx.url || (muCtx.url = URL.createObjectURL(muCtx.archivo))) : muCtx.foto; }
 // La foto se ajusta para verse ENTERA dentro del visor; al acercar, el visor se centra en el recuadro.
 function muAjusta() {
@@ -1464,19 +1488,44 @@ $('#muestraDialog').addEventListener('close', async () => {
     try {
       if (muFuente() && (muCtx.archivo || muCtx.sucio)) { toast('Subiendo muestra…'); const rc = await muRecortada(); ratio = rc.ratio; foto = await Store.uploadFoto(rc.blob); }
     } catch (e) { toast(e.message || 'No se pudo subir la foto', true); return; }
+    if (muCtx.alcance === 'carta' && !carta) { toast('Esa referencia no tiene carta: asígnala en Editar o elige «Solo esta referencia»', true); return; }
+    const alc = muCtx.alcance, refId = muCtx.refId;
     mutate((s) => {
       s.cartas = s.cartas || {};
-      const c = (s.cartas[carta] = s.cartas[carta] || { muestras: [] });
-      const ex = id && c.muestras.find((m) => m.id === id);
-      if (ex) { Object.assign(ex, { nombre, numero, foto, forma }); if (ratio) ex.ratio = ratio; }
-      else c.muestras.push({ id: 'm' + uid(), nombre, numero, foto, forma, ratio: ratio || undefined });
+      const rr = s.refs.find((x) => x.id === refId); if (!rr) return;
+      rr.muestras = rr.muestras || []; rr.muestrasOcultas = rr.muestrasOcultas || [];
+      const datos = (base) => ({ ...base, nombre, numero, foto, forma, ratio: ratio || base.ratio });
+      const enCarta = carta && id && (s.cartas[carta]?.muestras || []).find((m) => m.id === id);
+      const propiaEx = id && rr.muestras.find((m) => m.id === id);
+      if (alc === 'carta') {
+        const c = (s.cartas[carta] = s.cartas[carta] || { muestras: [] });
+        if (propiaEx) { rr.muestras = rr.muestras.filter((m) => m.id !== id); c.muestras.push(datos(propiaEx)); }   // pasa de la referencia a la carta
+        else if (enCarta) Object.assign(enCarta, datos(enCarta));
+        else c.muestras.push(datos({ id: 'm' + uid() }));
+      } else {
+        if (propiaEx) Object.assign(propiaEx, datos(propiaEx));
+        else if (enCarta) { if (!rr.muestrasOcultas.includes(id)) rr.muestrasOcultas.push(id); rr.muestras.push(datos({ id: 'm' + uid() })); }   // copia propia; la de la carta queda para las demás
+        else rr.muestras.push(datos({ id: 'm' + uid() }));
+      }
       // el número es el mismo para el mismo color: se aplica a los colores de las prendas con ese nombre
       if (numero) for (const r of s.refs) for (const col of r.colores) if (normNom(col.nombre) === normNom(nombre)) col.numero = numero;
-    }, id ? 'Muestra actualizada' : `Muestra ${[nombre, numero].join(' ').trim()} añadida a la carta ${carta}`);
+    }, id ? 'Muestra actualizada' : `Muestra ${[nombre, numero].join(' ').trim()} añadida ${alc === 'carta' ? 'a la carta ' + carta : 'a la ref. ' + muCtx.refNum}`);
   } else if (rv === 'delete' && id) {
-    const m = (state.cartas?.[carta]?.muestras || []).find((x) => x.id === id);
-    if (m && (await confirmar(`¿Eliminar la muestra ${etiquetaMuestra(m)} de la carta ${carta}?`)))
-      borrar({ tipo: 'muestra', carta, data: m }, (s) => { const c = s.cartas?.[carta]; if (c) c.muestras = c.muestras.filter((x) => x.id !== id); }, `Muestra ${etiquetaMuestra(m)} eliminada`);
+    const ref = findRef(muCtx.refId); if (!ref) return;
+    const propia = (ref.muestras || []).find((x) => x.id === id);
+    const m = propia || (state.cartas?.[carta]?.muestras || []).find((x) => x.id === id); if (!m) return;
+    if (propia) {
+      if (await confirmar(`¿Eliminar la muestra ${etiquetaMuestra(m)} de la ref. ${ref.ref}?`))
+        borrar({ tipo: 'muestra', propia: true, refId: ref.id, ref: ref.ref, data: m }, (s) => { const r = s.refs.find((x) => x.id === ref.id); if (r) r.muestras = r.muestras.filter((x) => x.id !== id); }, `Muestra ${etiquetaMuestra(m)} eliminada`);
+    } else {
+      const op = await elegirQuitar(m, ref, carta);
+      if (op === 'ref') {
+        await mutate((s) => { const r = s.refs.find((x) => x.id === ref.id); if (r && !(r.muestrasOcultas || []).includes(id)) (r.muestrasOcultas = r.muestrasOcultas || []).push(id); });
+        toast(`Muestra ${etiquetaMuestra(m)} quitada solo de la ref. ${ref.ref}`, false, { texto: 'Deshacer', fn: () => mutate((s) => { const r = s.refs.find((x) => x.id === ref.id); if (r) r.muestrasOcultas = (r.muestrasOcultas || []).filter((x) => x !== id); }) });
+      } else if (op === 'carta') {
+        borrar({ tipo: 'muestra', carta, data: m }, (s) => { const c = s.cartas?.[carta]; if (c) c.muestras = c.muestras.filter((x) => x.id !== id); }, `Muestra ${etiquetaMuestra(m)} eliminada de toda la carta`);
+      }
+    }
   }
 });
 
@@ -1895,7 +1944,7 @@ function describir(p) {
   if (p.tipo === 'color') return `<b>${esc(p.color)}</b> · ref. ${esc(p.ref)}`;
   if (p.tipo === 'nota') return `“${esc((p.data?.texto || '').slice(0, 90))}${(p.data?.texto || '').length > 90 ? '…' : ''}” · ref. ${esc(p.ref)}`;
   if (p.tipo === 'foto') return `${esc(p.vista)} · ${esc(p.color)} · ref. ${esc(p.ref)}`;
-  if (p.tipo === 'muestra') return `<b>${esc(etiquetaMuestra(p.data || {}))}</b> · carta ${esc(p.carta)}`;
+  if (p.tipo === 'muestra') return `<b>${esc(etiquetaMuestra(p.data || {}))}</b> · ${p.propia ? 'ref. ' + esc(p.ref) : 'carta ' + esc(p.carta)}`;
   if (p.tipo === 'complemento') return `<b>${esc(p.data?.nombre || 'Complemento')}</b> · ref. ${esc(p.ref)}`;
   return '';
 }
@@ -1958,6 +2007,8 @@ function normalizar(s) {
     ['ref', 'nombre', 'marca', 'carta', 'composicion', 'complemento'].forEach((k) => { r[k] = r[k] == null ? '' : String(r[k]); });
     r.galga = r.galga == null ? '' : String(r.galga);
     r.notas = Array.isArray(r.notas) ? r.notas : [];
+    r.muestras = (Array.isArray(r.muestras) ? r.muestras : []).filter(Boolean);
+    r.muestrasOcultas = Array.isArray(r.muestrasOcultas) ? r.muestrasOcultas : [];
     r.complementos = (Array.isArray(r.complementos) ? r.complementos : []).filter(Boolean);
     r.colores = (Array.isArray(r.colores) ? r.colores : []).filter(Boolean);
     if (!r.colores.length) r.colores.push({ id: 'c' + uid(), nombre: 'SIN COLOR', hex: '#d9d4ca', fotos: {} });
