@@ -247,7 +247,16 @@
         </div>
       </div>
       <div class="pd-group" id="prMuWrap">
-        <label class="pd-check"><input type="checkbox" id="prMuOn"> Incluir muestras de color <small id="prMuCarta"></small></label>
+        <div id="prMuHead"><label class="pd-check"><input type="checkbox" id="prMuOn"> Incluir muestras de color <small id="prMuCarta"></small></label></div>
+        <label class="pd-check" style="margin:10px 0"><input type="checkbox" id="prCoOn"> Sumar colores de la prenda (cuadro de color)</label>
+        <div id="prCoOpts">
+          <div class="pd-mu-list" id="prCoList"></div>
+          <div class="label">Forma</div>
+          <div class="pd-chips" id="prCoForma"></div>
+          <div class="label" style="margin-top:12px">Tamaño del cuadro</div>
+          <div class="pd-chips" id="prCoTam"></div>
+          <div class="pd-range"><input type="range" id="prCoRange" min="8" max="60" step="1"><span id="prCoVal"></span></div>
+        </div>
         <div id="prMuOpts">
           <div class="pd-mu-list" id="prMuList"></div>
           <div class="label">Orden de las muestras</div>
