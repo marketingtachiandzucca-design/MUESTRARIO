@@ -454,3 +454,5 @@ img{display:block;max-width:100%}
 #muPick{cursor:crosshair;touch-action:none}
 .pd-mu-list button.ver{box-shadow:0 0 0 2px var(--gold)}
 .pd-mu-list .sw{flex:none}
+.ps-tit{font-weight:600;letter-spacing:.2em;text-transform:uppercase}
+.pd-txt{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff;box-sizing:border-box}

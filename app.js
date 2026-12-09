@@ -545,8 +545,8 @@ const A4 = { w: 210, h: 297, m: 12 };
 const TAMANOS = [[10, '10 %'], [25, '25 %'], [50, '50 %'], [75, '75 %'], [100, 'Hoja completa']];
 const POS_V = [['flex-start', 'Arriba'], ['center', 'Centro'], ['flex-end', 'Abajo']];
 const POS_H = [['flex-start', 'Izquierda'], ['center', 'Centro'], ['flex-end', 'Derecha']];
-const prDefault = { prenda: true, tam: 10, v: 'flex-start', h: 'flex-start', comp: true, mu: { on: true, pos: 'derecha', tam: 24, disp: 'cuadricula', lbl: true }, cp: { on: false, modo: 'junto', pos: 'abajo', h: 'flex-end', v: 'flex-end', disp: 'columna', tam: 40, alto: 0, lbl: true }, co: { on: false, modo: 'trozo', forma: 'cuadrado', tam: 20, crops: {} } };
-let pr = (() => { try { const g = JSON.parse(localStorage.getItem('tz-print') || '{}'); return { ...prDefault, ...g, mu: { ...prDefault.mu, ...(g.mu || {}) }, cp: { ...prDefault.cp, ...(g.cp || {}) }, co: { ...prDefault.co, ...(g.co || {}), crops: { ...(g.co?.crops || {}) } } }; } catch { return { ...prDefault, mu: { ...prDefault.mu }, cp: { ...prDefault.cp }, co: { ...prDefault.co, crops: {} } }; } })();
+const prDefault = { prenda: true, tam: 10, v: 'flex-start', h: 'flex-start', comp: true, mu: { on: true, pos: 'derecha', tam: 24, disp: 'cuadricula', lbl: true }, cp: { on: false, modo: 'junto', pos: 'abajo', h: 'flex-end', v: 'flex-end', disp: 'columna', tam: 40, alto: 0, lbl: true }, co: { on: false, modo: 'trozo', forma: 'cuadrado', tam: 20, crops: {} }, tit: { on: false, tam: 7, txt: {} } };
+let pr = (() => { try { const g = JSON.parse(localStorage.getItem('tz-print') || '{}'); return { ...prDefault, ...g, mu: { ...prDefault.mu, ...(g.mu || {}) }, cp: { ...prDefault.cp, ...(g.cp || {}) }, co: { ...prDefault.co, ...(g.co || {}), crops: { ...(g.co?.crops || {}) } }, tit: { ...prDefault.tit, ...(g.tit || {}), txt: { ...(g.tit?.txt || {}) } } }; } catch { return { ...prDefault, mu: { ...prDefault.mu }, cp: { ...prDefault.cp }, co: { ...prDefault.co, crops: {} }, tit: { ...prDefault.tit, txt: {} } }; } })();
 const MU_POS = [['derecha', 'Derecha'], ['izquierda', 'Izquierda'], ['abajo', 'Abajo'], ['arriba', 'Arriba']];
 const MU_TAM = [[16, 'Pequeña'], [24, 'Mediana'], [34, 'Grande'], [48, 'Muy grande'], ['fill', 'Toda la hoja']];
 const CO_TAM = [[12, 'Pequeño'], [20, 'Mediano'], [30, 'Grande'], [42, 'Muy grande']];
@@ -559,6 +559,13 @@ const medidor = document.createElement('canvas').getContext('2d');
 function anchoTexto(txt, fs, peso = 500, espaciado = 0.08) {
   medidor.font = `${peso} ${fs * 10}px Jost, ${getComputedStyle(document.body).getPropertyValue('--sans') || 'sans-serif'}`;
   return medidor.measureText(txt).width / 10 + fs * espaciado * Math.max(0, [...txt].length - 1);
+}
+const TIT_TAM = [[5, 'Pequeño'], [7, 'Mediano'], [10, 'Grande'], [14, 'Muy grande']];
+// Texto que se pone sobre los colores: por defecto la carta de la referencia; se puede editar (queda guardado por referencia).
+function prTitulo() {
+  const ref = findRef(prCtx.ref); if (!ref) return '';
+  const c = cartaKey(ref.carta), d = c ? `CARTA ${c}` : '';
+  const t = pr.tit.txt?.[ref.id]; return String(t == null ? d : t).trim().toUpperCase();
 }
 const MU_TXT = [['todo', 'Nombre y número'], ['numero', 'Solo número'], ['no', 'Sin texto']];
 const muTexto = () => pr.mu.txt || (pr.mu.lbl === false ? 'no' : 'todo');
@@ -734,6 +741,11 @@ function prLayout() {
   const hayMu = ms.some((m) => !m.hex), hayCo = ms.some((m) => m.hex), sw0 = sw;
   let cwd = 0, chd = 0, cellW = sw, forceCols = 0;
   const lim = { w: area.w, h: area.h };
+  // Título centrado arriba de los colores (p. ej. la carta)
+  const titTxt = pr.tit.on && n ? prTitulo() : '';
+  let tfs = Math.max(2.5, +pr.tit.tam || 7), tw = 0, tH = 0;
+  if (titTxt) { tw = anchoTexto(titTxt, tfs, 600, 0.2); if (tw > area.w) { tfs *= area.w / tw; tw = area.w; } tH = tfs * 1.3 + tfs * 0.7; }
+  let cx0 = 0;
   const calc = () => {
     sh = sw * 1.5;
     cwd = pr.mu.fill ? sw : (+pr.co.tam || 20) * sw / sw0; chd = pr.co.forma === 'rectangulo' ? cwd * 1.5 : cwd;
@@ -750,7 +762,7 @@ function prLayout() {
     if (disp === 'columna') { filas = Math.min(n, maxFilas); cols = Math.ceil(n / filas); }
     else if (disp === 'fila') { cols = Math.min(n, maxCols); filas = Math.ceil(n / cols); }
     else { cols = forceCols ? Math.min(forceCols, maxCols) : Math.min(maxCols, Math.ceil(Math.sqrt(n))); filas = Math.ceil(n / cols); }
-    gw = cols * cellW + (cols - 1) * gs; gh = filas * cellH + (filas - 1) * gs;
+    const gwc = cols * cellW + (cols - 1) * gs; gw = Math.max(gwc, tw); cx0 = (gw - gwc) / 2; gh = filas * cellH + (filas - 1) * gs + tH;
   };
   calc();
   // «Toda la hoja»: se busca el tamaño más grande con el que las muestras caben en el espacio libre.
@@ -807,8 +819,8 @@ function prLayout() {
     const c = porColumna ? Math.floor(i / filas) : i % cols;
     const f = porColumna ? i % filas : Math.floor(i / cols);
     const iw = m.hex ? cwd : sw, ih = m.hex ? chd : sw * muRatio(m);
-    const x = mx + c * (cellW + gs) + (cellW - iw) / 2;
-    const y = my + f * (cellH + gs);
+    const x = mx + cx0 + c * (cellW + gs) + (cellW - iw) / 2;
+    const y = my + tH + f * (cellH + gs);
     return { x, y, w: iw, h: ih, fs: et.fs, lh: et.lh, lblY: y + ih + et.fs * 0.45, lineas: et.lineas[i], src: m.hex ? m.src : m.foto, hex: m.hex };
   });
   let acc = 0;
@@ -817,12 +829,12 @@ function prLayout() {
     acc += it.h + it.lb + cgap;
     return { x, y, w: cpw, h: it.h, fs: cfs, lblY: y + it.h + cfs * 0.45, lh: cfs * 1.2, nombre: it.lb ? String(it.c.nombre).toUpperCase() : '', src: it.c.foto };
   });
-  return { g: { x: gx, y: gy, w, h, t }, celdas, comps, sw, cpw, cwd, cph: comps[0]?.h || 0, solo };
+  return { g: { x: gx, y: gy, w, h, t }, celdas, comps, sw, cpw, cwd, cph: comps[0]?.h || 0, solo, tit: titTxt ? { txt: titTxt, x: mx, y: my, w: gw, fs: tfs } : null };
 }
 
 function hojaHTML() {
   const ref = findRef(prCtx.ref); const c = ref && findColor(ref, prCtx.colorId); if (!c) return '';
-  const { g, celdas, comps, solo } = prLayout(); const t = g.t;
+  const { g, celdas, comps, solo, tit } = prLayout(); const t = g.t;
   const mm = (v) => v.toFixed(2) + 'mm';
   const txt = (x, y, w, fs, lh) => `left:${mm(x)};top:${mm(y)};width:${mm(w)};font-size:${mm(fs)};line-height:${mm(lh)}`;
  const prenda = solo ? '' : `
@@ -831,6 +843,7 @@ function hojaHTML() {
     <div class="ps-txt ps-modelo" style="${txt(g.x - 30, g.y + t.lh + t.gap + g.h + t.gap, g.w + 60, t.fs, t.lh)}">${esc(ref.ref)}</div>
     ${t.comp ? `<div class="ps-txt ps-comp" style="${txt(g.x - 30, g.y + 2 * t.lh + 2 * t.gap + g.h + t.gap * 0.3, g.w + 60, t.fsC, t.lhC)}">+ ${esc(t.comp)}</div>` : ''}`;
   return `<div class="ps-page ps-abs">${prenda}
+    ${tit ? `<div class="ps-txt ps-tit" style="${txt(tit.x - 20, tit.y, tit.w + 40, tit.fs, tit.fs * 1.3)}">${esc(tit.txt)}</div>` : ''}
     ${celdas.map((m) => `${m.hex && !m.src ? `<div class="ps-mu ps-co" style="left:${mm(m.x)};top:${mm(m.y)};width:${mm(m.w)};height:${mm(m.h)};background:${esc(m.hex)}"></div>` : `<img class="ps-mu" style="left:${mm(m.x)};top:${mm(m.y)};width:${mm(m.w)};height:${mm(m.h)}" src="${esc(m.src)}" alt="">`}
       ${m.lineas.length ? `<div class="ps-txt ps-mu-lbl" style="${txt(m.x - 15, m.lblY, m.w + 30, m.fs, m.lh)}">${m.lineas.map(esc).join('<br>')}</div>` : ''}`).join('')}
     ${comps.map((m) => `<img class="ps-mu ps-cp" style="left:${mm(m.x)};top:${mm(m.y)};width:${mm(m.w)};height:${mm(m.h)}" src="${esc(m.src)}" alt="">
@@ -859,6 +872,11 @@ function prRender() {
   caja.style.setProperty('--pw', A4.w * pxPorMm * k + 'px');
   caja.style.setProperty('--ph', A4.h * pxPorMm * k + 'px');
   const L = prLayout();
+  $('#prTitWrap').hidden = !(L.celdas.length || pr.tit.on);
+  $('#prTitOn').checked = !!pr.tit.on; $('#prTitOpts').hidden = !pr.tit.on;
+  $('#prTitTam').innerHTML = TIT_TAM.map(([v, l]) => `<button type="button" data-tt="${v}" class="${+pr.tit.tam === v ? 'on' : ''}">${l}</button>`).join('');
+  if (document.activeElement !== $('#prTitTxt')) $('#prTitTxt').value = prTitulo();
+  $('#prTitTxt').placeholder = ref.carta ? `CARTA ${cartaKey(ref.carta)}` : 'Escribe el título';
   $('#prPrenda').checked = pr.prenda !== false;
   $('#prInfo').textContent = L.solo ? (L.celdas.length || L.comps.length ? 'Solo colores: la prenda no se imprime.' : 'Activa «Incluir muestras» o «Sumar colores de la prenda» para que haya algo en la hoja.') : `Foto: ${Math.round(L.g.w)} × ${Math.round(L.g.h)} mm`;
   $('#prCompWrap').hidden = !ref.complemento;
@@ -960,6 +978,9 @@ function imprimir(ref) {
   prRender(); prCargarRatio();
 }
 
+$('#prTitOn').addEventListener('change', (e) => { pr.tit.on = e.target.checked; prRender(); });
+$('#prTitTxt').addEventListener('input', (e) => { pr.tit.txt[prCtx.ref] = e.target.value; prRender(); });
+$('#prTitTam').addEventListener('click', (e) => { const b = e.target.closest('[data-tt]'); if (b) { pr.tit.tam = +b.dataset.tt; prRender(); } });
 $('#prPrenda').addEventListener('change', (e) => { pr.prenda = e.target.checked; if (!pr.prenda && !pr.mu.on && !pr.co.on) pr.co.on = true; prRender(); });
 $('#prTam').addEventListener('click', (e) => { const b = e.target.closest('[data-tam]'); if (b) { pr.tam = +b.dataset.tam; prRender(); } });
 $('#prRange').addEventListener('input', (e) => { pr.tam = +e.target.value; prRender(); });
@@ -1099,7 +1120,7 @@ async function hojaCanvas() {
   if (!c) throw new Error('Sin foto');
   const fuente = getComputedStyle(document.body).getPropertyValue('--sans') || 'sans-serif';
   try { await Promise.all([document.fonts.load(`600 40px Jost`), document.fonts.load(`500 40px Jost`)]); } catch {}
-  const { g, celdas, comps, solo } = prLayout(); const t = g.t;
+  const { g, celdas, comps, solo, tit } = prLayout(); const t = g.t;
   const imsC = await Promise.all(comps.map((m) => cargarImg(m.src).catch(() => null)));
   const im = solo ? null : await cargarImg(prCtx.src || c.fotos.frente);
   const ims = await Promise.all(celdas.map((m) => (m.src ? cargarImg(m.src).catch(() => null) : null)));
@@ -1120,6 +1141,7 @@ async function hojaCanvas() {
   textoEspaciado(ctx, String(ref.ref), cx, g.y + t.lh + t.gap + g.h + t.gap + t.lh / 2, t.fs * 0.2);
   }
   if (t.comp) { ctx.font = `500 ${t.fsC}px ${fuente}`; textoEspaciado(ctx, '+ ' + t.comp, cx, g.y + 2 * t.lh + 2 * t.gap + g.h + t.gap * 0.3 + t.lhC / 2, t.fsC * 0.12); }
+  if (tit) { ctx.font = `600 ${tit.fs}px ${fuente}`; textoEspaciado(ctx, tit.txt, tit.x + tit.w / 2, tit.y + tit.fs * 0.65, tit.fs * 0.2); }
   celdas.forEach((m, i) => {
     if (ims[i]) dibujarCubriendo(ctx, ims[i], m.x, m.y, m.w, m.h);
     else if (m.hex) { ctx.fillStyle = m.hex; ctx.fillRect(m.x, m.y, m.w, m.h); ctx.strokeStyle = '#d8d2c6'; ctx.lineWidth = 0.2; ctx.strokeRect(m.x, m.y, m.w, m.h); ctx.fillStyle = '#000'; }
