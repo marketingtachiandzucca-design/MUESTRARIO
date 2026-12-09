@@ -13,7 +13,8 @@ const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 
 const SEED = () => ({
   version: 1,
-  lotes: ['g3', 'g5', 'g12', 'g8'],
+  lotes: ['g3', 'g5', 'g12', 'g8', 'mc14'],
+  cartas: { 'C-14': { muestras: MUESTRAS_C14() } },
   refs: [
     { id: 'r27310', ref: '27310', nombre: 'BOBA POMPÓN LISA', marca: 'ZUCCA', galga: '3', carta: 'C-1', composicion: '100% ACRÍLICO',
       colores: [{ id: 'c-crudo', nombre: 'CRUDO', hex: '#efe6d2',
@@ -90,7 +91,11 @@ function LOTE_G8() {
     r('27870', 'BOBA 3 COLORES RIBETES', 'TACHI', g, 'C-13', '', 'NEGRO', '#1a1a1a'),
   ];
 }
-const LOTES = { g3: () => SEED().refs.filter((x) => x.galga === '3'), g5: LOTE_G5, g12: LOTE_G12, g8: LOTE_G8 };
+// Muestras de color (tejido) por carta. Se comparten entre todas las referencias de esa carta.
+const mu = (carta, nombre, numero) => ({ id: `m-${carta}-${numero}`.toLowerCase(), nombre, numero, foto: `img/muestras/${carta.toLowerCase()}-${nombre.toLowerCase()}-${numero}.jpg` });
+function MUESTRAS_C14() { return [mu('C-14', 'KAKI', '23'), mu('C-14', 'ROJO', '05'), mu('C-14', 'MARINO', '33'), mu('C-14', 'BEIGE', '07')]; }
+const LOTES_MUESTRAS = { mc14: { carta: 'C-14', muestras: MUESTRAS_C14 } };
+const LOTES = { g3: () => SEED().refs.filter((x) => x.galga === '3'), g5: LOTE_G5, g12: LOTE_G12, g8: LOTE_G8, mc14: () => [] };
 // Añade los lotes nuevos que aún no se aplicaron. No duplica ni recupera referencias borradas a propósito.
 function aplicarLotes(s) {
   if (!Array.isArray(s.lotes)) s.lotes = ['g3'];
@@ -98,6 +103,12 @@ function aplicarLotes(s) {
   for (const [id, fn] of Object.entries(LOTES)) {
     if (s.lotes.includes(id)) continue;
     fn().forEach((ref) => { if (!s.refs.some((x) => x.ref === ref.ref)) { s.refs.push(ref); n++; } });
+    const lm = LOTES_MUESTRAS[id];
+    if (lm) {
+      s.cartas = s.cartas || {};
+      const c = (s.cartas[lm.carta] = s.cartas[lm.carta] || { muestras: [] });
+      lm.muestras().forEach((m) => { if (!c.muestras.some((x) => x.numero === m.numero)) c.muestras.push(m); });
+    }
     s.lotes.push(id);
   }
   return n;
@@ -223,6 +234,11 @@ function restaurarEn(s, pid) {
   if (p.tipo === 'ref') {
     const r = p.data; if (s.refs.some((x) => x.id === r.id)) r.id = 'r' + uid();
     s.refs.push(r);
+  } else if (p.tipo === 'muestra') {
+    s.cartas = s.cartas || {};
+    const c = (s.cartas[p.carta] = s.cartas[p.carta] || { muestras: [] });
+    if (c.muestras.some((m) => m.id === p.data.id)) p.data.id = 'm' + uid();
+    c.muestras.push(p.data);
   } else if (!ref) return 'La referencia de este elemento ya no existe. Restaura primero la referencia.';
   else if (p.tipo === 'color') { if (ref.colores.some((c) => c.id === p.data.id)) p.data.id = 'c' + uid(); ref.colores.push(p.data); }
   else if (p.tipo === 'nota') (ref.notas = ref.notas || []).push(p.data);
@@ -243,6 +259,10 @@ function borrar(item, quitar, msg) {
   let pid = null;
   return mutate((s) => { quitar(s); aPapelera(s, item); pid = s.papelera[0].id; }).then(() => { if (pid) ofrecerDeshacer(pid, msg); });
 }
+
+const cartaKey = (c) => String(c || '').toUpperCase().replace(/\s+/g, '').replace(/^C(\d)/, 'C-$1');
+const muestrasDe = (ref) => (state.cartas?.[cartaKey(ref.carta)]?.muestras) || [];
+const etiquetaMuestra = (m) => [m.nombre, m.numero].filter(Boolean).join(' ').toUpperCase();
 
 const findRef = (id) => state.refs.find((r) => r.id === id);
 const findColor = (ref, cid) => ref.colores.find((c) => c.id === cid);
@@ -363,6 +383,14 @@ function refHTML(ref) {
           <button class="chip add" data-act="add-color">+ Color</button>
         </div>
       </div>
+      <div class="muestras-box">
+        <div class="label">Muestras de color${ref.carta ? ` · carta ${esc(cartaKey(ref.carta))}` : ''}</div>
+        <div class="muestras">
+          ${muestrasDe(ref).map((m) => `<button class="muestra" data-act="edit-muestra" data-m="${m.id}" title="${esc(etiquetaMuestra(m))}">
+            <span class="mu-img">${m.foto ? `<img src="${esc(m.foto)}" alt="" loading="lazy">` : ''}</span><span class="mu-lbl">${esc(m.nombre)}<b>${esc(m.numero)}</b></span></button>`).join('')}
+          <button class="muestra add" data-act="add-muestra" title="Añadir muestra de color a la carta"><span class="mu-img">+</span><span class="mu-lbl">Muestra</span></button>
+        </div>
+      </div>
       <div class="ref-actions">
         ${cid !== 'all' ? `<button class="btn ghost small" data-act="download-all">${ICON.down} Descargar fotos</button>` : ''}
         <button class="btn ghost small" data-act="print">${ICON.print} Imprimir A4</button>
@@ -474,9 +502,11 @@ const A4 = { w: 210, h: 297, m: 12 };
 const TAMANOS = [[10, '10 %'], [25, '25 %'], [50, '50 %'], [75, '75 %'], [100, 'Hoja completa']];
 const POS_V = [['flex-start', 'Arriba'], ['center', 'Centro'], ['flex-end', 'Abajo']];
 const POS_H = [['flex-start', 'Izquierda'], ['center', 'Centro'], ['flex-end', 'Derecha']];
-const prDefault = { tam: 10, v: 'flex-start', h: 'flex-start' };
-let pr = (() => { try { return { ...prDefault, ...JSON.parse(localStorage.getItem('tz-print') || '{}') }; } catch { return { ...prDefault }; } })();
-const prCtx = { ref: null, colorId: null, ratio: 0.75, src: null };
+const prDefault = { tam: 10, v: 'flex-start', h: 'flex-start', mu: { on: true, pos: 'derecha', tam: 24 } };
+let pr = (() => { try { const g = JSON.parse(localStorage.getItem('tz-print') || '{}'); return { ...prDefault, ...g, mu: { ...prDefault.mu, ...(g.mu || {}) } }; } catch { return { ...prDefault, mu: { ...prDefault.mu } }; } })();
+const MU_POS = [['derecha', 'Derecha'], ['izquierda', 'Izquierda'], ['abajo', 'Abajo'], ['arriba', 'Arriba']];
+const MU_TAM = [[16, 'Pequeña'], [24, 'Mediana'], [34, 'Grande'], [48, 'Muy grande']];
+const prCtx = { ref: null, colorId: null, ratio: 0.75, src: null, excl: new Set() };
 
 // Tipografía proporcional al ancho de la foto (mm): legible en pequeño, sin exagerar en grande.
 function prTipo(w) {
@@ -548,17 +578,73 @@ function prMedidas() {
   return { w: +w.toFixed(1), h: +h.toFixed(1) };
 }
 
+function prMuestras() {
+  const ref = findRef(prCtx.ref);
+  if (!ref || !pr.mu.on) return [];
+  return muestrasDe(ref).filter((m) => m.foto && !prCtx.excl.has(m.id));
+}
+
+// Composición completa de la hoja en mm: prenda (marca, foto, modelo) + muestras de color.
+// La usan por igual la vista previa, la impresión y la descarga.
+function prLayout() {
+  const area = { x: A4.m, y: A4.m, w: A4.w - 2 * A4.m, h: A4.h - 2 * A4.m };
+  const ms = prMuestras();
+  let { w, h } = prMedidas();
+  const ratio = w / h;
+  const pos = pr.mu.pos, lado = pos === 'derecha' || pos === 'izquierda';
+  const GAP = 7;
+  let sw = Math.max(8, +pr.mu.tam || 24), sh, fsS, lhS, gs, cellH, gw = 0, gh = 0, filas = 1, cols = 1;
+  const calc = () => {
+    sh = sw * 1.5; fsS = Math.min(6.5, Math.max(3.2, sw * 0.15)); lhS = fsS * 1.25; gs = Math.max(3, sw * 0.18);
+    cellH = sh + fsS * 0.45 + lhS;
+    if (!ms.length) { gw = gh = 0; return; }
+    if (lado) { filas = Math.min(ms.length, Math.max(1, Math.floor((area.h + gs) / (cellH + gs)))); cols = Math.ceil(ms.length / filas); filas = Math.ceil(ms.length / cols); }
+    else { cols = Math.min(ms.length, Math.max(1, Math.floor((area.w + gs) / (sw + gs)))); filas = Math.ceil(ms.length / cols); }
+    gw = cols * sw + (cols - 1) * gs; gh = filas * cellH + (filas - 1) * gs;
+  };
+  calc();
+  for (let i = 0; i < 5 && ms.length && (gw > area.w || gh > area.h); i++) { sw *= Math.min(area.w / gw, area.h / gh) * 0.97; calc(); }
+  const extraW = ms.length && lado ? GAP + gw : 0, extraH = ms.length && !lado ? GAP + gh : 0;
+  let t = prTipo(w);
+  for (let i = 0; i < 4; i++) {           // si no cabe todo, se reduce la prenda (las muestras mantienen su tamaño)
+    const k = Math.min(1, (area.w - extraW) / w, (area.h - extraH - t.texto) / h);
+    if (k >= 0.999) break;
+    w *= k; h = w / ratio; t = prTipo(w);
+  }
+  const Hg = t.texto + h;
+  const W = lado ? w + extraW : Math.max(w, gw);
+  const H = lado ? Math.max(Hg, gh) : Hg + extraH;
+  const off = (v, libre) => (v === 'center' ? libre / 2 : v === 'flex-end' ? libre : 0);
+  const X = area.x + off(pr.h, area.w - W), Y = area.y + off(pr.v, area.h - H);
+  let gx, gy, mx, my;
+  if (lado) {
+    gy = Y + (H - Hg) / 2; my = Y + (H - gh) / 2;
+    if (pos === 'derecha') { gx = X; mx = X + w + GAP; } else { mx = X; gx = X + gw + GAP; }
+  } else {
+    gx = X + (W - w) / 2; mx = X + (W - gw) / 2;
+    if (pos === 'abajo') { gy = Y; my = Y + Hg + GAP; } else { my = Y; gy = Y + gh + GAP; }
+  }
+  const celdas = ms.map((m, i) => {
+    const c = lado ? Math.floor(i / filas) : i % cols;
+    const f = lado ? i % filas : Math.floor(i / cols);
+    let x = mx + c * (sw + gs);
+    if (!lado) { const enFila = Math.min(cols, ms.length - f * cols); x = mx + (gw - (enFila * sw + (enFila - 1) * gs)) / 2 + c * (sw + gs); }
+    return { x, y: my + f * (cellH + gs), w: sw, h: sh, fs: fsS, lh: lhS, lblY: my + f * (cellH + gs) + sh + fsS * 0.45, label: etiquetaMuestra(m), src: m.foto };
+  });
+  return { g: { x: gx, y: gy, w, h, t }, celdas, sw };
+}
+
 function hojaHTML() {
   const ref = findRef(prCtx.ref); const c = ref && findColor(ref, prCtx.colorId); if (!c) return '';
-  const { w, h } = prMedidas();
-  const t = prTipo(w);
-  const txt = `font-size:${t.fs.toFixed(2)}mm;line-height:${t.lh.toFixed(2)}mm`;
-  return `<div class="ps-page" style="justify-content:${pr.v};align-items:${pr.h}">
-    <div class="ps-block" style="width:${w}mm">
-      <div class="ps-marca" style="${txt};margin-bottom:${t.gap.toFixed(2)}mm">${esc(ref.marca)}</div>
-      <div class="ps-foto" style="width:${w}mm;height:${h}mm"><img src="${esc(prCtx.src || c.fotos.frente)}" alt="${esc(ref.ref)}"></div>
-      <div class="ps-modelo" style="${txt};margin-top:${t.gap.toFixed(2)}mm">${esc(ref.ref)}</div>
-    </div>
+  const { g, celdas } = prLayout(); const t = g.t;
+  const mm = (v) => v.toFixed(2) + 'mm';
+  const txt = (x, y, w, fs, lh) => `left:${mm(x)};top:${mm(y)};width:${mm(w)};font-size:${mm(fs)};line-height:${mm(lh)}`;
+  return `<div class="ps-page ps-abs">
+    <div class="ps-txt ps-marca" style="${txt(g.x - 30, g.y, g.w + 60, t.fs, t.lh)}">${esc(ref.marca)}</div>
+    <img class="ps-img" style="left:${mm(g.x)};top:${mm(g.y + t.lh + t.gap)};width:${mm(g.w)};height:${mm(g.h)}" src="${esc(prCtx.src || c.fotos.frente)}" alt="${esc(ref.ref)}">
+    <div class="ps-txt ps-modelo" style="${txt(g.x - 30, g.y + t.lh + t.gap + g.h + t.gap, g.w + 60, t.fs, t.lh)}">${esc(ref.ref)}</div>
+    ${celdas.map((m) => `<img class="ps-mu" style="left:${mm(m.x)};top:${mm(m.y)};width:${mm(m.w)};height:${mm(m.h)}" src="${esc(m.src)}" alt="">
+      <div class="ps-txt ps-mu-lbl" style="${txt(m.x - 15, m.lblY, m.w + 30, m.fs, m.lh)}">${esc(m.label)}</div>`).join('')}
   </div>`;
 }
 
@@ -574,8 +660,20 @@ function prRender() {
   prev.style.width = A4.w + 'mm'; prev.style.height = A4.h + 'mm';
   caja.style.setProperty('--pw', A4.w * pxPorMm * k + 'px');
   caja.style.setProperty('--ph', A4.h * pxPorMm * k + 'px');
-  const { w, h } = prMedidas();
-  $('#prInfo').textContent = `Foto: ${Math.round(w)} × ${Math.round(h)} mm`;
+  const L = prLayout();
+  $('#prInfo').textContent = `Foto: ${Math.round(L.g.w)} × ${Math.round(L.g.h)} mm`;
+  const todas = muestrasDe(ref).filter((m) => m.foto);
+  $('#prMuWrap').hidden = !todas.length;
+  if (todas.length) {
+    $('#prMuOn').checked = !!pr.mu.on;
+    $('#prMuCarta').textContent = `carta ${cartaKey(ref.carta)}`;
+    $('#prMuOpts').hidden = !pr.mu.on;
+    $('#prMuList').innerHTML = todas.map((m) => `<button type="button" data-mu="${m.id}" class="${prCtx.excl.has(m.id) ? '' : 'on'}"><img src="${esc(m.foto)}" alt="">${esc(etiquetaMuestra(m))}</button>`).join('');
+    $('#prMuPos').innerHTML = MU_POS.map(([v, l]) => `<button type="button" data-mupos="${v}" class="${pr.mu.pos === v ? 'on' : ''}">${l}</button>`).join('');
+    $('#prMuTam').innerHTML = MU_TAM.map(([v, l]) => `<button type="button" data-mutam="${v}" class="${+pr.mu.tam === v ? 'on' : ''}">${l}</button>`).join('');
+    $('#prMuRange').value = pr.mu.tam;
+    $('#prMuVal').textContent = `${Math.round(L.sw)} × ${Math.round(L.sw * 1.5)} mm`;
+  }
   $('#prTam').innerHTML = TAMANOS.map(([v, l]) => `<button type="button" data-tam="${v}" class="${pr.tam === v ? 'on' : ''}">${l}</button>`).join('');
   $('#prRange').value = pr.tam; $('#prRangeVal').textContent = pr.tam >= 100 ? 'Hoja completa' : pr.tam + ' %';
   $('#prPos').innerHTML = POS_V.map(([v, lv]) => POS_H.map(([hh, lh]) =>
@@ -601,6 +699,7 @@ function imprimir(ref) {
   const cols = prColores(ref);
   if (!cols.length) { toast('Esta referencia no tiene foto frontal', true); return; }
   const sel = curColor(ref);
+  if (prCtx.ref !== ref.id) prCtx.excl = new Set();
   prCtx.ref = ref.id;
   prCtx.colorId = cols.find((c) => c.id === sel)?.id || cols[0].id;
   $('#printTitle').textContent = `Imprimir · Ref. ${ref.ref}`;
@@ -611,18 +710,22 @@ function imprimir(ref) {
 $('#prTam').addEventListener('click', (e) => { const b = e.target.closest('[data-tam]'); if (b) { pr.tam = +b.dataset.tam; prRender(); } });
 $('#prRange').addEventListener('input', (e) => { pr.tam = +e.target.value; prRender(); });
 $('#prPos').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { pr.v = b.dataset.v; pr.h = b.dataset.h; prRender(); } });
+$('#prMuOn').addEventListener('change', (e) => { pr.mu.on = e.target.checked; prRender(); });
+$('#prMuList').addEventListener('click', (e) => { const b = e.target.closest('[data-mu]'); if (!b) return; const id = b.dataset.mu; prCtx.excl.has(id) ? prCtx.excl.delete(id) : prCtx.excl.add(id); prRender(); });
+$('#prMuPos').addEventListener('click', (e) => { const b = e.target.closest('[data-mupos]'); if (b) { pr.mu.pos = b.dataset.mupos; prRender(); } });
+$('#prMuTam').addEventListener('click', (e) => { const b = e.target.closest('[data-mutam]'); if (b) { pr.mu.tam = +b.dataset.mutam; prRender(); } });
+$('#prMuRange').addEventListener('input', (e) => { pr.mu.tam = +e.target.value; prRender(); });
 $('#prColor').addEventListener('change', (e) => { prCtx.colorId = e.target.value; prCargarRatio(); });
 $('#prCancel').addEventListener('click', () => $('#printDialog').close());
 window.addEventListener('resize', () => { if ($('#printDialog').open) prRender(); });
 $('#prGo').addEventListener('click', () => {
   const hoja = $('#printSheet');
   hoja.innerHTML = hojaHTML();
-  const img = hoja.querySelector('img');
   $('#printDialog').close();
-  let hecho = false;
-  const lanzar = () => { if (hecho) return; hecho = true; requestAnimationFrame(() => setTimeout(() => window.print(), 60)); };
-  if (img.complete && img.naturalWidth) lanzar();
-  else { img.onload = () => (img.decode ? img.decode().catch(() => {}).then(lanzar) : lanzar()); img.onerror = () => toast('No se pudo cargar la foto', true); }
+  const imgs = [...hoja.querySelectorAll('img')];
+  Promise.all(imgs.map((im) => (im.complete && im.naturalWidth ? (im.decode ? im.decode().catch(() => {}) : null)
+    : new Promise((res) => { im.onload = () => res(); im.onerror = () => res(); }))))
+    .then(() => requestAnimationFrame(() => setTimeout(() => window.print(), 60)));
 });
 window.addEventListener('afterprint', () => { $('#printSheet').innerHTML = ''; });
 
@@ -641,20 +744,21 @@ function textoEspaciado(ctx, txt, cx, y, espacio) {
   chars.forEach((ch, i) => { ctx.fillText(ch, x, y); x += anchos[i] + espacio; });
 }
 
+function dibujarCubriendo(ctx, im, x, y, w, h) {
+  const r = w / h, ir = im.naturalWidth / im.naturalHeight;
+  let sw = im.naturalWidth, sh = im.naturalHeight, sx = 0, sy = 0;
+  if (ir > r) { sw = sh * r; sx = (im.naturalWidth - sw) / 2; } else { sh = sw / r; sy = (im.naturalHeight - sh) / 2; }
+  ctx.drawImage(im, sx, sy, sw, sh, x, y, w, h);
+}
+
 async function hojaCanvas() {
   const ref = findRef(prCtx.ref); const c = ref && findColor(ref, prCtx.colorId);
   if (!c) throw new Error('Sin foto');
   const fuente = getComputedStyle(document.body).getPropertyValue('--sans') || 'sans-serif';
   try { await Promise.all([document.fonts.load(`600 40px Jost`), document.fonts.load(`500 40px Jost`)]); } catch {}
+  const { g, celdas } = prLayout(); const t = g.t;
   const im = await cargarImg(prCtx.src || c.fotos.frente);
-  const { w, h } = prMedidas();
-  const { fs, lh, gap } = prTipo(w);       // igual que en la hoja impresa
-  const bloqueH = lh + gap + h + gap + lh;
-  const area = { x: A4.m, y: A4.m, w: A4.w - 2 * A4.m, h: A4.h - 2 * A4.m };
-  const pos = (v, libre) => (v === 'center' ? libre / 2 : v === 'flex-end' ? libre : 0);
-  const bx = area.x + pos(pr.h, area.w - w);
-  const by = area.y + pos(pr.v, area.h - bloqueH);
-  const cx = bx + w / 2;
+  const ims = await Promise.all(celdas.map((m) => cargarImg(m.src).catch(() => null)));
 
   const cv = document.createElement('canvas');
   cv.width = Math.round(A4.w * PX_MM); cv.height = Math.round(A4.h * PX_MM);
@@ -663,11 +767,17 @@ async function hojaCanvas() {
   ctx.scale(PX_MM, PX_MM);
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   ctx.fillStyle = '#000'; ctx.textBaseline = 'middle';
-  ctx.font = `600 ${fs}px ${fuente}`;
-  textoEspaciado(ctx, ref.marca.toUpperCase(), cx, by + lh / 2, fs * 0.35);
-  ctx.drawImage(im, bx, by + lh + gap, w, h);
-  ctx.font = `500 ${fs}px ${fuente}`;
-  textoEspaciado(ctx, String(ref.ref), cx, by + lh + gap + h + gap + lh / 2, fs * 0.2);
+  const cx = g.x + g.w / 2;
+  ctx.font = `600 ${t.fs}px ${fuente}`;
+  textoEspaciado(ctx, ref.marca.toUpperCase(), cx, g.y + t.lh / 2, t.fs * 0.35);
+  ctx.drawImage(im, g.x, g.y + t.lh + t.gap, g.w, g.h);
+  ctx.font = `500 ${t.fs}px ${fuente}`;
+  textoEspaciado(ctx, String(ref.ref), cx, g.y + t.lh + t.gap + g.h + t.gap + t.lh / 2, t.fs * 0.2);
+  celdas.forEach((m, i) => {
+    if (ims[i]) dibujarCubriendo(ctx, ims[i], m.x, m.y, m.w, m.h);
+    ctx.font = `500 ${m.fs}px ${fuente}`;
+    textoEspaciado(ctx, m.label, m.x + m.w / 2, m.lblY + m.lh / 2, m.fs * 0.08);
+  });
   return { cv, nombre: `${ref.ref}_${slug(ref.marca)}_${slug(c.nombre)}_A4` };
 }
 
@@ -861,6 +971,51 @@ function conectarTono(form, campoNombre) {
 const tonoColor = conectarTono($('#colorForm'), 'nombre');
 const tonoRef = conectarTono($('#refForm'), 'color');
 
+/* ---------- Muestras de color: añadir / editar ---------- */
+let muCtx = null;
+function abrirMuestra(ref, m) {
+  const carta = cartaKey(ref.carta);
+  if (!carta) { toast('Primero asigna una carta a la referencia (Editar)', true); return; }
+  const f = $('#muestraForm'); f.reset();
+  muCtx = { carta, id: m?.id || null, foto: m?.foto || null, archivo: null };
+  $('#muestraTitle').textContent = m ? `Editar muestra · carta ${carta}` : `Nueva muestra · carta ${carta}`;
+  $('#muestraDelete').hidden = !m;
+  if (m) { f.nombre.value = m.nombre || ''; f.numero.value = m.numero || ''; }
+  muPintarFoto();
+  $('#muestraDialog').returnValue = ''; $('#muestraDialog').showModal();
+}
+function muPintarFoto() {
+  const src = muCtx.archivo ? URL.createObjectURL(muCtx.archivo) : muCtx.foto;
+  $('#muestraFoto').innerHTML = src ? `<img src="${esc(src)}" alt="">` : `${ICON.up}<span>Haz clic, arrastra o pega (Ctrl+V) la foto del tejido</span>`;
+}
+const muFile = document.createElement('input'); muFile.type = 'file'; muFile.accept = 'image/*';
+muFile.addEventListener('change', () => { if (muFile.files[0]) { muCtx.archivo = muFile.files[0]; muPintarFoto(); } muFile.value = ''; });
+$('#muestraFoto').addEventListener('click', () => muFile.click());
+$('#muestraFoto').addEventListener('dragover', (e) => e.preventDefault());
+$('#muestraFoto').addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f?.type.startsWith('image/')) { muCtx.archivo = f; muPintarFoto(); } });
+$('#muestraDialog').addEventListener('paste', (e) => { const f = imagenDelPortapapeles(e.clipboardData); if (f) { e.preventDefault(); muCtx.archivo = f; muPintarFoto(); } });
+$('#muestraDialog').addEventListener('close', async () => {
+  const rv = $('#muestraDialog').returnValue; const f = $('#muestraForm'); const { carta, id } = muCtx;
+  if (rv === 'ok') {
+    const nombre = f.nombre.value.trim().toUpperCase(), numero = f.numero.value.trim();
+    let foto = muCtx.foto;
+    try {
+      if (muCtx.archivo) { toast('Subiendo muestra…'); foto = await Store.uploadFoto(await prepararImagen(muCtx.archivo)); }
+    } catch (e) { toast(e.message || 'No se pudo subir la foto', true); return; }
+    mutate((s) => {
+      s.cartas = s.cartas || {};
+      const c = (s.cartas[carta] = s.cartas[carta] || { muestras: [] });
+      const ex = id && c.muestras.find((m) => m.id === id);
+      if (ex) Object.assign(ex, { nombre, numero, foto });
+      else c.muestras.push({ id: 'm' + uid(), nombre, numero, foto });
+    }, id ? 'Muestra actualizada' : `Muestra ${[nombre, numero].join(' ').trim()} añadida a la carta ${carta}`);
+  } else if (rv === 'delete' && id) {
+    const m = (state.cartas?.[carta]?.muestras || []).find((x) => x.id === id);
+    if (m && (await confirmar(`¿Eliminar la muestra ${etiquetaMuestra(m)} de la carta ${carta}?`)))
+      borrar({ tipo: 'muestra', carta, data: m }, (s) => { const c = s.cartas?.[carta]; if (c) c.muestras = c.muestras.filter((x) => x.id !== id); }, `Muestra ${etiquetaMuestra(m)} eliminada`);
+  }
+});
+
 let refEditId = null;
 function abrirRef(ref, galga) {
   const f = $('#refForm'); f.reset(); refEditId = ref?.id || null;
@@ -936,6 +1091,8 @@ $('#catalog').addEventListener('click', async (e) => {
     case 'upload':
       uploadTarget = [ref.id, cid, vista]; $('#fileInput').click(); break;
     case 'paste': pegarDesdeBoton(ref.id, cid, vista); break;
+    case 'add-muestra': abrirMuestra(ref, null); break;
+    case 'edit-muestra': abrirMuestra(ref, muestrasDe(ref).find((m) => m.id === el.dataset.m)); break;
     case 'download': {
       const c = findColor(ref, cid); descargar(c.fotos[vista], nombreArchivo(ref, c, vista)); break;
     }
@@ -1069,12 +1226,13 @@ $('#search').addEventListener('input', (e) => {
 });
 $('#addRefBtn').addEventListener('click', () => abrirRef(null, ui.galga !== 'todas' ? ui.galga : '3'));
 /* ---------- Diálogo de papelera y versiones ---------- */
-const TIPO_TXT = { ref: 'Referencia', color: 'Color', nota: 'Nota', foto: 'Foto' };
+const TIPO_TXT = { ref: 'Referencia', color: 'Color', nota: 'Nota', foto: 'Foto', muestra: 'Muestra' };
 function describir(p) {
   if (p.tipo === 'ref') return `<b>Ref. ${esc(p.ref)}</b> · ${esc(p.nombre || '')}`;
   if (p.tipo === 'color') return `<b>${esc(p.color)}</b> · ref. ${esc(p.ref)}`;
   if (p.tipo === 'nota') return `“${esc((p.data?.texto || '').slice(0, 90))}${(p.data?.texto || '').length > 90 ? '…' : ''}” · ref. ${esc(p.ref)}`;
   if (p.tipo === 'foto') return `${esc(p.vista)} · ${esc(p.color)} · ref. ${esc(p.ref)}`;
+  if (p.tipo === 'muestra') return `<b>${esc(etiquetaMuestra(p.data || {}))}</b> · carta ${esc(p.carta)}`;
   return '';
 }
 function renderPapelera() {
@@ -1084,7 +1242,7 @@ function renderPapelera() {
   const faltan = SEED().refs.filter((r) => !state.refs.some((x) => x.ref === r.ref) && !items.some((p) => p.tipo === 'ref' && p.ref === r.ref));
   $('#trashList').innerHTML = (items.length ? items.map((p) => `
     <li class="trash-item">
-      ${p.tipo === 'foto' && p.url ? `<img src="${esc(p.url)}" alt="">` : `<span class="trash-tipo">${TIPO_TXT[p.tipo] || ''}</span>`}
+      ${(p.tipo === 'foto' && p.url) || (p.tipo === 'muestra' && p.data?.foto) ? `<img src="${esc(p.url || p.data.foto)}" alt="">` : `<span class="trash-tipo">${TIPO_TXT[p.tipo] || ''}</span>`}
       <div class="trash-txt">${p.tipo === 'foto' ? '<span class="trash-tipo">Foto</span> ' : ''}${describir(p)}<time>${fmtFecha(p.fecha)}</time></div>
       <button class="btn primary small" data-restore="${p.id}">Recuperar</button>
     </li>`).join('') : '<li class="notes-empty">La papelera está vacía.</li>')
@@ -1129,6 +1287,8 @@ $('#logoutBtn').addEventListener('click', () => { ss.del('tz-clave'); location.r
 // Asegura que cada referencia tenga la estructura mínima para mostrarse aunque esté incompleta.
 function normalizar(s) {
   s.refs = (s.refs || []).filter(Boolean);
+  s.cartas = s.cartas && typeof s.cartas === 'object' ? s.cartas : {};
+  for (const k of Object.keys(s.cartas)) s.cartas[k].muestras = (s.cartas[k].muestras || []).filter(Boolean);
   for (const r of s.refs) {
     r.id = r.id || 'r' + uid();
     ['ref', 'nombre', 'marca', 'carta', 'composicion'].forEach((k) => { r[k] = r[k] == null ? '' : String(r[k]); });

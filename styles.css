@@ -366,3 +366,42 @@ img{display:block;max-width:100%}
 
 .paste-btn{margin-top:6px;background:#fff}
 .stage.paste-target{box-shadow:0 0 0 2px rgba(176,141,79,.55)}
+
+/* ===== Muestras de color ===== */
+.muestras-box .label{margin-bottom:8px}
+.muestras{display:flex;flex-wrap:wrap;gap:10px}
+.muestra{border:0;background:none;padding:0;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:5px;width:58px}
+.muestra .mu-img{width:58px;height:82px;border-radius:8px;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.08),0 4px 10px -6px rgba(0,0,0,.35);display:grid;place-items:center;background:#f3eee5;transition:transform .2s}
+.muestra .mu-img img{width:100%;height:100%;object-fit:cover}
+.muestra:hover .mu-img{transform:translateY(-2px)}
+.muestra .mu-lbl{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2);text-align:center;line-height:1.25}
+.muestra .mu-lbl b{display:block;font-weight:600;color:var(--ink);font-size:11px}
+.muestra.add .mu-img{background:#fff;border:1.5px dashed #d9cfbe;box-shadow:none;font-size:22px;color:var(--gold)}
+.mu-form{display:grid;grid-template-columns:150px 1fr;gap:18px;align-items:start}
+.mu-foto{width:150px;height:220px;border-radius:12px;border:1.5px dashed #d9cfbe;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;
+  text-align:center;padding:10px;font-size:12px;color:var(--muted);cursor:pointer;overflow:hidden}
+.mu-foto svg{width:26px;height:26px;color:var(--gold)}
+.mu-foto img{width:calc(100% + 20px);height:calc(100% + 20px);object-fit:cover;margin:-10px}
+.mu-campos{display:flex;flex-direction:column;gap:12px}
+@media (max-width:560px){.mu-form{grid-template-columns:1fr}.mu-foto{width:100%}}
+
+.pd-check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink);cursor:pointer}
+.pd-check input{width:16px;height:16px;accent-color:var(--ink)}
+.pd-check small{color:var(--muted)}
+#prMuOpts{margin-top:12px}
+.pd-mu-list{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.pd-mu-list button{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:3px 10px 3px 3px;font-size:11px;letter-spacing:.06em;cursor:pointer;opacity:.45}
+.pd-mu-list button.on{opacity:1;border-color:var(--ink)}
+.pd-mu-list img{width:20px;height:20px;border-radius:50%;object-fit:cover}
+.pd-controls{max-height:min(620px,78vh);overflow:auto}
+
+/* hoja con posiciones absolutas (prenda + muestras) */
+.ps-abs{position:relative;display:block!important;padding:0!important}
+.ps-abs>*{position:absolute}
+.ps-txt{text-align:center;white-space:nowrap;color:#000;font-family:var(--sans)}
+.ps-abs .ps-marca{font-weight:600;letter-spacing:.35em;padding-left:.35em;text-transform:uppercase}
+.ps-abs .ps-modelo{font-weight:500;letter-spacing:.2em;padding-left:.2em}
+.ps-img{object-fit:contain}
+.ps-mu{object-fit:cover}
+.ps-mu-lbl{font-weight:500;letter-spacing:.08em;text-transform:uppercase}
+.dlg label.pd-check{flex-direction:row;align-items:center;gap:8px;text-transform:none;letter-spacing:.02em;font-size:13px;color:var(--ink)}

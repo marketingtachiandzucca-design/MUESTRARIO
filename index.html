@@ -154,6 +154,26 @@
   </div>
 </dialog>
 
+<dialog id="muestraDialog" class="dlg">
+  <form method="dialog" id="muestraForm">
+    <h3 id="muestraTitle">Nueva muestra</h3>
+    <div class="mu-form">
+      <div class="mu-foto" id="muestraFoto" tabindex="0"></div>
+      <div class="mu-campos">
+        <label>Nombre del color<input name="nombre" placeholder="KAKI" autocomplete="off"></label>
+        <label>Número<input name="numero" placeholder="23" autocomplete="off"></label>
+        <p class="pd-sub">La muestra se comparte con todas las referencias de esta carta.</p>
+      </div>
+    </div>
+    <div class="dlg-actions">
+      <button value="delete" formnovalidate class="btn danger ghost" id="muestraDelete">Eliminar</button>
+      <span class="spacer"></span>
+      <button value="cancel" formnovalidate class="btn ghost">Cancelar</button>
+      <button value="ok" class="btn primary">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="confirmDialog" class="dlg small">
   <form method="dialog">
     <p id="confirmText"></p>
@@ -190,6 +210,17 @@
       <div class="pd-group">
         <div class="label">Posición en la hoja</div>
         <div class="pd-pos" id="prPos"></div>
+      </div>
+      <div class="pd-group" id="prMuWrap">
+        <label class="pd-check"><input type="checkbox" id="prMuOn"> Incluir muestras de color <small id="prMuCarta"></small></label>
+        <div id="prMuOpts">
+          <div class="pd-mu-list" id="prMuList"></div>
+          <div class="label">Ubicación de las muestras</div>
+          <div class="pd-chips" id="prMuPos"></div>
+          <div class="label" style="margin-top:12px">Tamaño de las muestras</div>
+          <div class="pd-chips" id="prMuTam"></div>
+          <div class="pd-range"><input type="range" id="prMuRange" min="10" max="60" step="1"><span id="prMuVal"></span></div>
+        </div>
       </div>
       <div class="pd-group" id="prColorWrap">
         <label class="label" for="prColor">Color</label>
