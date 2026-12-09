@@ -514,8 +514,8 @@ const A4 = { w: 210, h: 297, m: 12 };
 const TAMANOS = [[10, '10 %'], [25, '25 %'], [50, '50 %'], [75, '75 %'], [100, 'Hoja completa']];
 const POS_V = [['flex-start', 'Arriba'], ['center', 'Centro'], ['flex-end', 'Abajo']];
 const POS_H = [['flex-start', 'Izquierda'], ['center', 'Centro'], ['flex-end', 'Derecha']];
-const prDefault = { tam: 10, v: 'flex-start', h: 'flex-start', comp: true, mu: { on: true, pos: 'derecha', tam: 24, disp: 'cuadricula', lbl: true }, cp: { on: false, pos: 'abajo', tam: 40, lbl: true }, co: { on: false, forma: 'cuadrado', tam: 20 } };
-let pr = (() => { try { const g = JSON.parse(localStorage.getItem('tz-print') || '{}'); return { ...prDefault, ...g, mu: { ...prDefault.mu, ...(g.mu || {}) }, cp: { ...prDefault.cp, ...(g.cp || {}) }, co: { ...prDefault.co, ...(g.co || {}) } }; } catch { return { ...prDefault, mu: { ...prDefault.mu }, cp: { ...prDefault.cp }, co: { ...prDefault.co } }; } })();
+const prDefault = { tam: 10, v: 'flex-start', h: 'flex-start', comp: true, mu: { on: true, pos: 'derecha', tam: 24, disp: 'cuadricula', lbl: true }, cp: { on: false, modo: 'junto', pos: 'abajo', h: 'flex-end', v: 'flex-end', disp: 'columna', tam: 40, alto: 0, lbl: true }, co: { on: false, modo: 'trozo', forma: 'cuadrado', tam: 20, crops: {} } };
+let pr = (() => { try { const g = JSON.parse(localStorage.getItem('tz-print') || '{}'); return { ...prDefault, ...g, mu: { ...prDefault.mu, ...(g.mu || {}) }, cp: { ...prDefault.cp, ...(g.cp || {}) }, co: { ...prDefault.co, ...(g.co || {}), crops: { ...(g.co?.crops || {}) } } }; } catch { return { ...prDefault, mu: { ...prDefault.mu }, cp: { ...prDefault.cp }, co: { ...prDefault.co, crops: {} } }; } })();
 const MU_POS = [['derecha', 'Derecha'], ['izquierda', 'Izquierda'], ['abajo', 'Abajo'], ['arriba', 'Arriba']];
 const MU_TAM = [[16, 'Pequeña'], [24, 'Mediana'], [34, 'Grande'], [48, 'Muy grande']];
 const CO_TAM = [[12, 'Pequeño'], [20, 'Mediano'], [30, 'Grande'], [42, 'Muy grande']];
@@ -630,12 +630,40 @@ function prComps() {
   if (!ref || !pr.cp.on) return [];
   return (ref.complementos || []).filter((c) => c.foto && !prCtx.exclC.has(c.id));
 }
+/* Trozo de la foto de la prenda para usarlo como muestra de color */
+const coCache = new Map(), coProm = new Map();
+const coFoto = (c) => c.fotos?.frente || c.fotos?.espalda || c.fotos?.detalle || null;
+const coCrop = (c) => ({ x: 0.5, y: 0.45, s: 0.25, ...(pr.co.crops?.[c.id] || {}) });
+const coAsp = () => (pr.co.forma === 'rectangulo' ? 1.5 : 1);
+function coRect(cr, W, H) {
+  const asp = coAsp(); const w = Math.min(cr.s * W, H / asp), h = w * asp;
+  return { x: Math.min(W - w, Math.max(0, cr.x * W - w / 2)), y: Math.min(H - h, Math.max(0, cr.y * H - h / 2)), w, h };
+}
+const coKey = (c) => { const cr = coCrop(c); return [coFoto(c), cr.x.toFixed(3), cr.y.toFixed(3), cr.s.toFixed(3), pr.co.forma].join('|'); };
+function coGen(c) {
+  const k = coKey(c), foto = coFoto(c);
+  if (!foto) return Promise.resolve(null);
+  if (coCache.has(k)) return Promise.resolve(coCache.get(k));
+  if (!coProm.has(k)) coProm.set(k, (async () => {
+    const im = await cargarImg(foto); const r = coRect(coCrop(c), im.naturalWidth, im.naturalHeight);
+    const ow = Math.min(420, Math.round(r.w)), oh = Math.round(ow * coAsp());
+    const cv = document.createElement('canvas'); cv.width = ow; cv.height = oh;
+    const x = cv.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(im, r.x, r.y, r.w, r.h, 0, 0, ow, oh);
+    const url = cv.toDataURL('image/jpeg', 0.93); coCache.set(k, url); return url;
+  })().catch(() => null).finally(() => { coProm.delete(k); if ($('#printDialog').open) prRender(); }));
+  return coProm.get(k);
+}
+const coUrl = (c) => { const u = coCache.get(coKey(c)); if (!u) coGen(c); return u || null; };
+async function prAsegurarRecortes() {
+  const ref = findRef(prCtx.ref); if (!ref || !pr.co.on || pr.co.modo !== 'trozo') return;
+  await Promise.all(ref.colores.filter((c) => !prCtx.exclCo.has(c.id)).map(coGen));
+}
 function prMuestras() {
   const ref = findRef(prCtx.ref);
   if (!ref) return [];
   const mu = pr.mu.on ? muestrasDe(ref).filter((m) => m.foto && !prCtx.excl.has(m.id)) : [];
   // Colores ya creados en la prenda, sumados como cuadro de color liso.
-  const co = pr.co.on ? ref.colores.filter((c) => !prCtx.exclCo.has(c.id)).map((c) => ({ id: c.id, nombre: c.nombre, numero: '', hex: c.hex })) : [];
+  const co = pr.co.on ? ref.colores.filter((c) => !prCtx.exclCo.has(c.id)).map((c) => ({ id: c.id, nombre: c.nombre, numero: '', hex: c.hex, src: pr.co.modo === 'trozo' && coFoto(c) ? coUrl(c) : null })) : [];
   return [...mu, ...co];
 }
 
@@ -645,21 +673,23 @@ function prLayout() {
   const area0 = { x: A4.m, y: A4.m, w: A4.w - 2 * A4.m, h: A4.h - 2 * A4.m };
   const area = { ...area0 };
   // Bloque de complementos (fotos): se coloca a un lado de todo el conjunto (prenda + muestras).
-  const cps = prComps(), cpos = pr.cp.pos, cLado = cpos === 'derecha' || cpos === 'izquierda', CG = 7;
+  const cps = prComps(), cpos = pr.cp.pos, CG = 7;
+  const cJunto = pr.cp.modo !== 'hoja';                       // junto a la prenda, o libre en la hoja
+  const cLado = cJunto ? (cpos === 'derecha' || cpos === 'izquierda') : pr.cp.disp !== 'fila'; // true = apilados en columna
   let cpw = Math.max(10, +pr.cp.tam || 40), cw = 0, ch = 0, cfs = 0, cgap = 4, cItems = [];
+  const cpw0 = cpw, cph0 = +pr.cp.alto || 0;
   const calcC = () => {
     cfs = Math.min(5, Math.max(2.6, cpw * 0.09));
     const lb = (c) => (pr.cp.lbl && c.nombre ? cfs * 1.8 : 0);
-    cItems = cps.map((c) => ({ c, h: cpw * Math.min(2.5, Math.max(0.3, cpRatio[c.foto] || 1)), lb: lb(c) }));
+    cItems = cps.map((c) => ({ c, h: cph0 ? cph0 * cpw / cpw0 : cpw * Math.min(2.5, Math.max(0.3, cpRatio[c.foto] || 1)), lb: lb(c) }));
     if (!cItems.length) { cw = ch = 0; return; }
     if (cLado) { cw = cpw; ch = cItems.reduce((a, i) => a + i.h + i.lb, 0) + cgap * (cItems.length - 1); }
     else { cw = cpw * cItems.length + cgap * (cItems.length - 1); ch = Math.max(...cItems.map((i) => i.h + i.lb)); }
   };
   calcC();
-  for (let i = 0; i < 5 && cps.length && (cw > (cLado ? area0.w * 0.45 : area0.w) || ch > (cLado ? area0.h : area0.h * 0.45)); i++) {
-    cpw *= Math.min((cLado ? area0.w * 0.45 : area0.w) / cw, (cLado ? area0.h : area0.h * 0.45) / ch) * 0.97; calcC();
-  }
-  if (cps.length) { if (cLado) area.w -= CG + cw; else area.h -= CG + ch; }
+  const limW = !cJunto ? area0.w : cLado ? area0.w * 0.45 : area0.w, limH = !cJunto ? area0.h : cLado ? area0.h : area0.h * 0.45;
+  for (let i = 0; i < 5 && cps.length && (cw > limW || ch > limH); i++) { cpw *= Math.min(limW / cw, limH / ch) * 0.97; calcC(); }
+  if (cps.length && cJunto) { if (cLado) area.w -= CG + cw; else area.h -= CG + ch; }
   const ms = prMuestras();
   let { w, h } = prMedidas();
   const ratio = w / h;
@@ -699,11 +729,13 @@ function prLayout() {
   const W = lado ? w + extraW : Math.max(w, gw);
   const H = lado ? Math.max(Hg, gh) : Hg + extraH;
   const off = (v, libre) => (v === 'center' ? libre / 2 : v === 'flex-end' ? libre : 0);
-  const TW = !cps.length ? W : cLado ? W + CG + cw : Math.max(W, cw);
-  const TH = !cps.length ? H : cLado ? Math.max(H, ch) : H + CG + ch;
+  const cj = cps.length && cJunto;
+  const TW = !cj ? W : cLado ? W + CG + cw : Math.max(W, cw);
+  const TH = !cj ? H : cLado ? Math.max(H, ch) : H + CG + ch;
   const X0 = area0.x + off(pr.h, area0.w - TW), Y0 = area0.y + off(pr.v, area0.h - TH);
   let X = X0, Y = Y0, kx = 0, ky = 0;
-  if (cps.length) {
+  if (cps.length && !cJunto) { kx = area0.x + off(pr.cp.h, area0.w - cw); ky = area0.y + off(pr.cp.v, area0.h - ch); }
+  if (cj) {
     if (cLado) {
       Y = Y0 + (TH - H) / 2; ky = Y0 + (TH - ch) / 2;
       if (cpos === 'derecha') { X = X0; kx = X0 + W + CG; } else { kx = X0; X = X0 + cw + CG; }
@@ -728,7 +760,7 @@ function prLayout() {
     const iw = m.hex ? cwd : sw, ih = m.hex ? chd : sh;
     const x = mx + c * (cellW + gs) + (cellW - iw) / 2;
     const y = my + f * (cellH + gs);
-    return { x, y, w: iw, h: ih, fs: et.fs, lh: et.lh, lblY: y + ih + et.fs * 0.45, lineas: et.lineas[i], src: m.foto, hex: m.hex };
+    return { x, y, w: iw, h: ih, fs: et.fs, lh: et.lh, lblY: y + ih + et.fs * 0.45, lineas: et.lineas[i], src: m.hex ? m.src : m.foto, hex: m.hex };
   });
   let acc = 0;
   const comps = cItems.map((it, i) => {
@@ -736,7 +768,7 @@ function prLayout() {
     acc += it.h + it.lb + cgap;
     return { x, y, w: cpw, h: it.h, fs: cfs, lblY: y + it.h + cfs * 0.45, lh: cfs * 1.2, nombre: it.lb ? String(it.c.nombre).toUpperCase() : '', src: it.c.foto };
   });
-  return { g: { x: gx, y: gy, w, h, t }, celdas, comps, sw, cpw, cwd };
+  return { g: { x: gx, y: gy, w, h, t }, celdas, comps, sw, cpw, cwd, cph: comps[0]?.h || 0 };
 }
 
 function hojaHTML() {
@@ -749,7 +781,7 @@ function hojaHTML() {
     <img class="ps-img" style="left:${mm(g.x)};top:${mm(g.y + t.lh + t.gap)};width:${mm(g.w)};height:${mm(g.h)}" src="${esc(prCtx.src || c.fotos.frente)}" alt="${esc(ref.ref)}">
     <div class="ps-txt ps-modelo" style="${txt(g.x - 30, g.y + t.lh + t.gap + g.h + t.gap, g.w + 60, t.fs, t.lh)}">${esc(ref.ref)}</div>
     ${t.comp ? `<div class="ps-txt ps-comp" style="${txt(g.x - 30, g.y + 2 * t.lh + 2 * t.gap + g.h + t.gap * 0.3, g.w + 60, t.fsC, t.lhC)}">+ ${esc(t.comp)}</div>` : ''}
-    ${celdas.map((m) => `${m.hex ? `<div class="ps-mu ps-co" style="left:${mm(m.x)};top:${mm(m.y)};width:${mm(m.w)};height:${mm(m.h)};background:${esc(m.hex)}"></div>` : `<img class="ps-mu" style="left:${mm(m.x)};top:${mm(m.y)};width:${mm(m.w)};height:${mm(m.h)}" src="${esc(m.src)}" alt="">`}
+    ${celdas.map((m) => `${m.hex && !m.src ? `<div class="ps-mu ps-co" style="left:${mm(m.x)};top:${mm(m.y)};width:${mm(m.w)};height:${mm(m.h)};background:${esc(m.hex)}"></div>` : `<img class="ps-mu" style="left:${mm(m.x)};top:${mm(m.y)};width:${mm(m.w)};height:${mm(m.h)}" src="${esc(m.src)}" alt="">`}
       ${m.lineas.length ? `<div class="ps-txt ps-mu-lbl" style="${txt(m.x - 15, m.lblY, m.w + 30, m.fs, m.lh)}">${m.lineas.map(esc).join('<br>')}</div>` : ''}`).join('')}
     ${comps.map((m) => `<img class="ps-mu ps-cp" style="left:${mm(m.x)};top:${mm(m.y)};width:${mm(m.w)};height:${mm(m.h)}" src="${esc(m.src)}" alt="">
       ${m.nombre ? `<div class="ps-txt ps-mu-lbl" style="${txt(m.x - 15, m.lblY, m.w + 30, m.fs, m.lh)}">${esc(m.nombre)}</div>` : ''}`).join('')}
@@ -787,6 +819,8 @@ function prRender() {
   $('#prCoOpts').hidden = !pr.co.on;
   $('#prCoOn').checked = !!pr.co.on;
   $('#prCoList').innerHTML = ref.colores.map((c) => `<button type="button" data-co="${c.id}" class="${prCtx.exclCo.has(c.id) ? '' : 'on'}"><span class="sw" style="background:${esc(c.hex)}"></span>${esc(c.nombre)}</button>`).join('');
+  $('#prCoModo').innerHTML = [['trozo', 'Trozo de la prenda'], ['liso', 'Color liso']].map(([v, l]) => `<button type="button" data-comodo="${v}" class="${pr.co.modo === v ? 'on' : ''}">${l}</button>`).join('');
+  prPickSync(ref);
   $('#prCoForma').innerHTML = CO_FORMA.map(([v, l]) => `<button type="button" data-coforma="${v}" class="${pr.co.forma === v ? 'on' : ''}">${l}</button>`).join('');
   $('#prCoTam').innerHTML = CO_TAM.map(([v, l]) => `<button type="button" data-cotam="${v}" class="${+pr.co.tam === v ? 'on' : ''}">${l}</button>`).join('');
   $('#prCoRange').value = pr.co.tam;
@@ -809,11 +843,18 @@ function prRender() {
     $('#prCpOn').checked = !!pr.cp.on;
     $('#prCpOpts').hidden = !pr.cp.on;
     $('#prCpList').innerHTML = cpAll.map((c) => `<button type="button" data-cp="${c.id}" class="${prCtx.exclC.has(c.id) ? '' : 'on'}"><img src="${esc(c.foto)}" alt="">${esc(c.nombre || 'Complemento')}</button>`).join('');
+    $('#prCpModo').innerHTML = [['junto', 'Junto a la prenda'], ['hoja', 'En un lugar de la hoja']].map(([v, l]) => `<button type="button" data-cpmodo="${v}" class="${pr.cp.modo === v ? 'on' : ''}">${l}</button>`).join('');
+    $('#prCpJunto').hidden = pr.cp.modo === 'hoja'; $('#prCpHoja').hidden = pr.cp.modo !== 'hoja';
+    $('#prCpGrid').innerHTML = POS_V.map(([v, lv]) => POS_H.map(([hh, lh]) =>
+      `<button type="button" data-cpv="${v}" data-cph="${hh}" class="${pr.cp.v === v && pr.cp.h === hh ? 'on' : ''}" title="${lv} · ${lh}" aria-label="${lv} ${lh}"><i></i></button>`).join('')).join('');
+    $('#prCpDisp').innerHTML = [['columna', 'En columna'], ['fila', 'En fila']].map(([v, l]) => `<button type="button" data-cpdisp="${v}" class="${pr.cp.disp === v ? 'on' : ''}">${l}</button>`).join('');
+    if (document.activeElement !== $('#prCpW')) $('#prCpW').value = Math.round(L.cpw);
+    if (document.activeElement !== $('#prCpH')) { $('#prCpH').value = pr.cp.alto ? Math.round(L.cph) : ''; $('#prCpH').placeholder = 'auto · ' + Math.round(L.cph); }
     $('#prCpPos').innerHTML = MU_POS.map(([v, l]) => `<button type="button" data-cppos="${v}" class="${pr.cp.pos === v ? 'on' : ''}">${l}</button>`).join('');
     $('#prCpTam').innerHTML = CP_TAM.map(([v, l]) => `<button type="button" data-cptam="${v}" class="${+pr.cp.tam === v ? 'on' : ''}">${l}</button>`).join('');
     $('#prCpLbl').checked = pr.cp.lbl !== false;
     $('#prCpRange').value = pr.cp.tam;
-    $('#prCpVal').textContent = `${Math.round(L.cpw)} mm de ancho`;
+    $('#prCpVal').textContent = `${Math.round(L.cpw)} × ${Math.round(L.cph)} mm`;
   }
   $('#prTam').innerHTML = TAMANOS.map(([v, l]) => `<button type="button" data-tam="${v}" class="${pr.tam === v ? 'on' : ''}">${l}</button>`).join('');
   $('#prRange').value = pr.tam; $('#prRangeVal').textContent = pr.tam >= 100 ? 'Hoja completa' : pr.tam + ' %';
@@ -855,8 +896,49 @@ $('#prCpOn').addEventListener('change', (e) => { pr.cp.on = e.target.checked; pr
 $('#prCpList').addEventListener('click', (e) => { const b = e.target.closest('[data-cp]'); if (!b) return; const id = b.dataset.cp; prCtx.exclC.has(id) ? prCtx.exclC.delete(id) : prCtx.exclC.add(id); prRender(); });
 $('#prCpLbl').addEventListener('change', (e) => { pr.cp.lbl = e.target.checked; prRender(); });
 $('#prCpPos').addEventListener('click', (e) => { const b = e.target.closest('[data-cppos]'); if (b) { pr.cp.pos = b.dataset.cppos; prRender(); } });
-$('#prCpTam').addEventListener('click', (e) => { const b = e.target.closest('[data-cptam]'); if (b) { pr.cp.tam = +b.dataset.cptam; prRender(); } });
-$('#prCpRange').addEventListener('input', (e) => { pr.cp.tam = +e.target.value; prRender(); });
+$('#prCpTam').addEventListener('click', (e) => { const b = e.target.closest('[data-cptam]'); if (b) { pr.cp.tam = +b.dataset.cptam; pr.cp.alto = 0; prRender(); } });
+$('#prCpRange').addEventListener('input', (e) => { pr.cp.tam = +e.target.value; pr.cp.alto = 0; prRender(); });
+$('#prCpModo').addEventListener('click', (e) => { const b = e.target.closest('[data-cpmodo]'); if (b) { pr.cp.modo = b.dataset.cpmodo; prRender(); } });
+$('#prCpGrid').addEventListener('click', (e) => { const b = e.target.closest('[data-cpv]'); if (b) { pr.cp.v = b.dataset.cpv; pr.cp.h = b.dataset.cph; prRender(); } });
+$('#prCpDisp').addEventListener('click', (e) => { const b = e.target.closest('[data-cpdisp]'); if (b) { pr.cp.disp = b.dataset.cpdisp; prRender(); } });
+$('#prCpW').addEventListener('change', (e) => { const v = Math.min(190, Math.max(10, +e.target.value || 40)); pr.cp.tam = v; prRender(); });
+$('#prCpH').addEventListener('change', (e) => { const v = +e.target.value; pr.cp.alto = v > 0 ? Math.min(280, Math.max(10, v)) : 0; prRender(); });
+/* Selector del trozo: se arrastra el recuadro sobre la foto */
+function prPickSync(ref) {
+  const con = ref.colores.filter((c) => coFoto(c));
+  $('#prCoPickWrap').hidden = pr.co.modo !== 'trozo' || !con.length;
+  if (pr.co.modo !== 'trozo' || !con.length) return;
+  if (!con.some((c) => c.id === prCtx.coSel)) prCtx.coSel = (con.find((c) => c.id === prCtx.colorId) || con[0]).id;
+  const sel = $('#prCoSel');
+  if (sel.dataset.ref !== ref.id) { sel.innerHTML = con.map((c) => `<option value="${c.id}">${esc(c.nombre)}</option>`).join(''); sel.dataset.ref = ref.id; }
+  sel.value = prCtx.coSel;
+  const c = findColor(ref, prCtx.coSel), img = $('#prCoImg'), foto = coFoto(c);
+  if (img.dataset.src !== foto) { img.dataset.src = foto; img.src = foto; }
+  $('#prCoZoom').value = Math.round(coCrop(c).s * 100);
+  prPickOverlay();
+}
+function prPickOverlay() {
+  const ref = findRef(prCtx.ref); const c = ref && findColor(ref, prCtx.coSel); const img = $('#prCoImg');
+  if (!c || !img.naturalWidth) return;
+  const r = coRect(coCrop(c), img.naturalWidth, img.naturalHeight), b = $('#prCoBox');
+  b.style.left = (r.x / img.naturalWidth * 100) + '%'; b.style.top = (r.y / img.naturalHeight * 100) + '%';
+  b.style.width = (r.w / img.naturalWidth * 100) + '%'; b.style.height = (r.h / img.naturalHeight * 100) + '%';
+}
+let pickRaf = 0;
+function prPickMover(e) {
+  const ref = findRef(prCtx.ref); const c = ref && findColor(ref, prCtx.coSel); if (!c) return;
+  const rc = $('#prCoPick').getBoundingClientRect();
+  pr.co.crops[c.id] = { ...coCrop(c), x: Math.min(1, Math.max(0, (e.clientX - rc.left) / rc.width)), y: Math.min(1, Math.max(0, (e.clientY - rc.top) / rc.height)) };
+  prPickOverlay();
+  cancelAnimationFrame(pickRaf); pickRaf = requestAnimationFrame(prRender);
+}
+$('#prCoImg').addEventListener('load', prPickOverlay);
+$('#prCoPick').addEventListener('pointerdown', (e) => { e.preventDefault(); $('#prCoPick').setPointerCapture(e.pointerId); $('#prCoPick').dataset.drag = '1'; prPickMover(e); });
+$('#prCoPick').addEventListener('pointermove', (e) => { if ($('#prCoPick').dataset.drag) prPickMover(e); });
+$('#prCoPick').addEventListener('pointerup', () => { delete $('#prCoPick').dataset.drag; });
+$('#prCoSel').addEventListener('change', (e) => { prCtx.coSel = e.target.value; prRender(); });
+$('#prCoZoom').addEventListener('input', (e) => { const ref = findRef(prCtx.ref); const c = ref && findColor(ref, prCtx.coSel); if (!c) return; pr.co.crops[c.id] = { ...coCrop(c), s: +e.target.value / 100 }; prRender(); });
+$('#prCoModo').addEventListener('click', (e) => { const b = e.target.closest('[data-comodo]'); if (b) { pr.co.modo = b.dataset.comodo; prRender(); } });
 $('#prCoOn').addEventListener('change', (e) => { pr.co.on = e.target.checked; prRender(); });
 $('#prCoList').addEventListener('click', (e) => { const b = e.target.closest('[data-co]'); if (!b) return; const id = b.dataset.co; prCtx.exclCo.has(id) ? prCtx.exclCo.delete(id) : prCtx.exclCo.add(id); prRender(); });
 $('#prCoForma').addEventListener('click', (e) => { const b = e.target.closest('[data-coforma]'); if (b) { pr.co.forma = b.dataset.coforma; prRender(); } });
@@ -907,7 +989,7 @@ function dibujarCubriendo(ctx, im, x, y, w, h) {
 }
 
 async function hojaCanvas() {
-  await prCargarRatiosC();
+  await prCargarRatiosC(); await prAsegurarRecortes();
   const ref = findRef(prCtx.ref); const c = ref && findColor(ref, prCtx.colorId);
   if (!c) throw new Error('Sin foto');
   const fuente = getComputedStyle(document.body).getPropertyValue('--sans') || 'sans-serif';
@@ -932,13 +1014,13 @@ async function hojaCanvas() {
   textoEspaciado(ctx, String(ref.ref), cx, g.y + t.lh + t.gap + g.h + t.gap + t.lh / 2, t.fs * 0.2);
   if (t.comp) { ctx.font = `500 ${t.fsC}px ${fuente}`; textoEspaciado(ctx, '+ ' + t.comp, cx, g.y + 2 * t.lh + 2 * t.gap + g.h + t.gap * 0.3 + t.lhC / 2, t.fsC * 0.12); }
   celdas.forEach((m, i) => {
-    if (m.hex) { ctx.fillStyle = m.hex; ctx.fillRect(m.x, m.y, m.w, m.h); ctx.strokeStyle = '#d8d2c6'; ctx.lineWidth = 0.2; ctx.strokeRect(m.x, m.y, m.w, m.h); ctx.fillStyle = '#000'; }
-    else if (ims[i]) dibujarCubriendo(ctx, ims[i], m.x, m.y, m.w, m.h);
+    if (ims[i]) dibujarCubriendo(ctx, ims[i], m.x, m.y, m.w, m.h);
+    else if (m.hex) { ctx.fillStyle = m.hex; ctx.fillRect(m.x, m.y, m.w, m.h); ctx.strokeStyle = '#d8d2c6'; ctx.lineWidth = 0.2; ctx.strokeRect(m.x, m.y, m.w, m.h); ctx.fillStyle = '#000'; }
     ctx.font = `500 ${m.fs}px ${fuente}`;
     m.lineas.forEach((l, j) => textoEspaciado(ctx, l, m.x + m.w / 2, m.lblY + m.lh * (j + 0.5), m.fs * 0.08));
   });
   comps.forEach((m, i) => {
-    if (imsC[i]) ctx.drawImage(imsC[i], m.x, m.y, m.w, m.h);
+    if (imsC[i]) { const r = Math.min(m.w / imsC[i].naturalWidth, m.h / imsC[i].naturalHeight), dw = imsC[i].naturalWidth * r, dh = imsC[i].naturalHeight * r; ctx.drawImage(imsC[i], m.x + (m.w - dw) / 2, m.y + (m.h - dh) / 2, dw, dh); }
     if (m.nombre) { ctx.font = `500 ${m.fs}px ${fuente}`; textoEspaciado(ctx, m.nombre, m.x + m.w / 2, m.lblY + m.lh / 2, m.fs * 0.08); }
   });
   return { cv, nombre: `${ref.ref}_${slug(ref.marca)}_${slug(c.nombre)}_A4` };

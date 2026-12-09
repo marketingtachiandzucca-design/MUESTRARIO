@@ -260,10 +260,21 @@
         <div id="prCpOpts">
           <div class="pd-mu-list" id="prCpList"></div>
           <label class="pd-check" style="margin:10px 0 12px"><input type="checkbox" id="prCpLbl"> Mostrar nombre del complemento</label>
-          <div class="label">Ubicación de los complementos</div>
-          <div class="pd-chips" id="prCpPos"></div>
-          <div class="label" style="margin-top:12px">Tamaño de los complementos</div>
+          <div class="label">Dónde ponerlos</div>
+          <div class="pd-chips" id="prCpModo"></div>
+          <div id="prCpJunto">
+            <div class="label" style="margin-top:12px">Ubicación respecto a la prenda</div>
+            <div class="pd-chips" id="prCpPos"></div>
+          </div>
+          <div id="prCpHoja">
+            <div class="label" style="margin-top:12px">Posición en la hoja</div>
+            <div class="pd-pos" id="prCpGrid"></div>
+            <div class="label" style="margin-top:12px">Si hay varios</div>
+            <div class="pd-chips" id="prCpDisp"></div>
+          </div>
+          <div class="label" style="margin-top:12px">Medidas</div>
           <div class="pd-chips" id="prCpTam"></div>
+          <div class="pd-meas">Ancho <input type="number" id="prCpW" min="10" max="190" step="1"> × Alto <input type="number" id="prCpH" min="10" max="280" step="1" placeholder="auto"> mm</div>
           <div class="pd-range"><input type="range" id="prCpRange" min="10" max="100" step="1"><span id="prCpVal"></span></div>
         </div>
       </div>
@@ -272,7 +283,15 @@
         <label class="pd-check" style="margin:10px 0"><input type="checkbox" id="prCoOn"> Sumar colores de la prenda (cuadro de color)</label>
         <div id="prCoOpts">
           <div class="pd-mu-list" id="prCoList"></div>
-          <div class="label">Forma</div>
+          <div class="label">Qué mostrar</div>
+          <div class="pd-chips" id="prCoModo"></div>
+          <div id="prCoPickWrap">
+            <div class="label" style="margin-top:12px">Elige el trozo de <select id="prCoSel" class="pd-sel"></select></div>
+            <div class="co-pick" id="prCoPick"><img id="prCoImg" alt="" draggable="false"><div id="prCoBox"></div></div>
+            <small class="pd-info">Toca o arrastra sobre la foto para mover el recuadro.</small>
+            <div class="pd-range"><input type="range" id="prCoZoom" min="4" max="60" step="1"><span>Tamaño del trozo</span></div>
+          </div>
+          <div class="label" style="margin-top:12px">Forma</div>
           <div class="pd-chips" id="prCoForma"></div>
           <div class="label" style="margin-top:12px">Tamaño del cuadro</div>
           <div class="pd-chips" id="prCoTam"></div>
