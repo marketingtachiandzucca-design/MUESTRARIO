@@ -281,20 +281,55 @@ const findRef = (id) => state.refs.find((r) => r.id === id);
 const normNom = (n) => String(n || '').trim().toUpperCase().replace(/\s+/g, ' ');
 function numeroDeColor(nombre, st = state) {
   const k = normNom(nombre); if (!k) return '';
-  for (const r of st.refs || []) for (const c of r.colores || []) if (normNom(c.nombre) === k && c.numero) return String(c.numero);
-  for (const ca of Object.values(st.cartas || {})) for (const m of ca.muestras || []) if (normNom(m.nombre) === k && m.numero) return String(m.numero);
+  for (const it of itemsColor(st)) if (normNom(it.nombre) === k && it.numero) return String(it.numero);
   return '';
+}
+// Todos los lugares donde vive un color con nombre: colores de las prendas, muestras de carta y muestras propias.
+function* itemsColor(st) {
+  for (const ca of Object.values(st.cartas || {})) for (const m of ca.muestras || []) yield m;
+  for (const r of st.refs || []) { for (const m of r.muestras || []) yield m; for (const c of r.colores || []) yield c; }
+}
+// Pone ese número a TODO lo que se llame igual (prendas y muestras).
+function enlazarNumero(st, nombre, numero) {
+  const k = normNom(nombre), n = String(numero || '').trim(); if (!k || !n) return;
+  for (const it of itemsColor(st)) if (normNom(it.nombre) === k) it.numero = n;
+}
+// Al cargar: completa los números que faltan usando el que ya tiene ese nombre en otro lugar (no pisa los que existen).
+function reconciliarNumeros(st) {
+  const mapa = new Map();
+  for (const it of itemsColor(st)) { const k = normNom(it.nombre); if (k && it.numero && !mapa.has(k)) mapa.set(k, String(it.numero).trim()); }
+  for (const it of itemsColor(st)) { const k = normNom(it.nombre); if (k && !it.numero && mapa.has(k)) it.numero = mapa.get(k); }
+}
+// «Nombre y número»: la etiqueta de un color en pantalla.
+const nomNum = (c) => [c.nombre, c.numero].filter(Boolean).join(' ');
+// Une dos campos: escribir el nombre completa el número, y escribir el número completa el nombre. Con sugerencias.
+function enlazarNombreNumero(nom, num) {
+  nom.setAttribute('list', 'listaNombres'); num.setAttribute('list', 'listaNumeros');
+  nom.addEventListener('keydown', (e) => { if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete') nom.dataset.auto = ''; });
+  nom.addEventListener('input', () => {
+    if (num.value && num.dataset.auto !== '1') return;
+    const n = numeroDeColor(nom.value); num.value = n; num.dataset.auto = n ? '1' : '';
+  });
+  num.addEventListener('input', () => {
+    num.dataset.auto = '';
+    if (nom.value && nom.dataset.auto !== '1') return;
+    const n = nombreDeNumero(num.value); nom.value = n; nom.dataset.auto = n ? '1' : '';
+    if (n) nom.dispatchEvent(new Event('input'));
+  });
+}
+function refrescarListasColor() {
+  const k = coloresConocidos();
+  $('#listaNombres').innerHTML = k.nom.map((n) => `<option value="${esc(n)}">`).join('');
+  $('#listaNumeros').innerHTML = k.num.map((n) => `<option value="${esc(n)}">`).join('');
 }
 function nombreDeNumero(num, st = state) {
   const k = String(num || '').trim(); if (!k) return '';
-  for (const ca of Object.values(st.cartas || {})) for (const m of ca.muestras || []) if (String(m.numero || '').trim() === k && m.nombre) return m.nombre;
-  for (const r of st.refs || []) for (const c of r.colores || []) if (String(c.numero || '').trim() === k && c.nombre) return c.nombre;
+  for (const it of itemsColor(st)) if (String(it.numero || '').trim() === k && it.nombre) return it.nombre;
   return '';
 }
 function coloresConocidos(st = state) {
   const nom = new Set(), num = new Set();
-  for (const ca of Object.values(st.cartas || {})) for (const m of ca.muestras || []) { if (m.nombre) nom.add(normNom(m.nombre)); if (m.numero) num.add(String(m.numero).trim()); }
-  for (const r of st.refs || []) for (const c of r.colores || []) { if (c.numero) { nom.add(normNom(c.nombre)); num.add(String(c.numero).trim()); } }
+  for (const it of itemsColor(st)) { if (it.nombre && it.nombre !== 'SIN COLOR') nom.add(normNom(it.nombre)); if (it.numero) num.add(String(it.numero).trim()); }
   return { nom: [...nom].sort(), num: [...num].sort((a, b) => a.localeCompare(b, 'es', { numeric: true })) };
 }
 const findColor = (ref, cid) => ref.colores.find((c) => c.id === cid);
@@ -312,7 +347,7 @@ const curVista = (ref) => ui.vista[ref.id] || 'frente';
 function refMatches(r) {
   if (ui.marca !== 'todas' && r.marca !== ui.marca) return false;
   if (!ui.q) return true;
-  const hay = [r.ref, r.nombre, r.marca, r.carta, r.composicion, r.complemento, ...(r.complementos || []).map((c) => c.nombre), ...(r.colores || []).map((c) => c.nombre)].join(' ').toLowerCase();
+  const hay = [r.ref, r.nombre, r.marca, r.carta, r.composicion, r.complemento, ...(r.complementos || []).map((c) => c.nombre), ...(r.colores || []).map((c) => nomNum(c))].join(' ').toLowerCase();
   return ui.q.split(/\s+/).every((w) => hay.includes(w));
 }
 
@@ -350,7 +385,7 @@ function stageHTML(ref) {
       const src = c.fotos?.[v];
       return `<figure data-act="pick-color" data-color="${c.id}">
         <div class="ph">${src ? `<img src="${esc(src)}" alt="${esc(ref.ref + ' ' + c.nombre)}" loading="lazy">` : 'Sin foto'}</div>
-        <figcaption><span class="sw" style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${esc(c.hex)};box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)"></span>${esc(c.nombre)}</figcaption>
+        <figcaption><span class="sw" style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${esc(c.hex)};box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)"></span>${esc(nomNum(c))}</figcaption>
       </figure>`;
     }).join('')}</div>`;
   }
@@ -361,7 +396,7 @@ function stageHTML(ref) {
   const stage = src
     ? `<div class="stage" data-drop data-color="${cid}" data-vista="${v}">
         <img src="${esc(src)}" alt="${esc(`${ref.ref} ${ref.nombre} · ${color.nombre} · ${vistaLabel}`)}" data-act="zoom">
-        <span class="stage-label">${vistaLabel} · ${esc(color.nombre)}</span>
+        <span class="stage-label">${vistaLabel} · ${esc(nomNum(color))}</span>
         <div class="stage-tools">
           <button class="icon-btn" data-act="upload" data-color="${cid}" data-vista="${v}" title="Reemplazar foto">${ICON.up}</button>
           <button class="icon-btn" data-act="paste" data-color="${cid}" data-vista="${v}" title="Pegar imagen copiada (Ctrl+V)">${ICON.paste}</button>
@@ -408,7 +443,7 @@ function refHTML(ref) {
         <dt>Carta</dt><dd>${esc(ref.carta || '—')}</dd>
         <dt>Composición</dt><dd>${esc(ref.composicion || '—')}</dd>
         ${ref.complemento ? `<dt>Complemento</dt><dd class="comp">${esc(ref.complemento)}</dd>` : ''}
-        <dt>Color</dt><dd>${cid === 'all' ? `Todos (${ref.colores.length})` : esc(color?.nombre || '—')}</dd>
+        <dt>Color</dt><dd>${cid === 'all' ? `Todos (${ref.colores.length})` : esc(color ? nomNum(color) : '—')}</dd>
       </dl>
       <div>
         <div class="label">Colores disponibles</div>
@@ -1198,7 +1233,7 @@ function lbShow() {
   const [k, l] = disponibles[lb.idx];
   $('#lbImg').src = c.fotos[k];
   $('#lbImg').alt = `${ref.ref} ${ref.nombre} ${c.nombre} ${l}`;
-  $('#lbCap').textContent = `Ref. ${ref.ref} · ${ref.nombre} · ${c.nombre} · ${l}`;
+  $('#lbCap').textContent = `Ref. ${ref.ref} · ${ref.nombre} · ${nomNum(c)} · ${l}`;
   $('#lbDownload').onclick = () => descargar(c.fotos[k], nombreArchivo(ref, c, k));
   const multi = disponibles.length > 1;
   document.querySelectorAll('#lightbox .lb-nav').forEach((b) => (b.hidden = !multi));
@@ -1339,12 +1374,8 @@ function conectarTono(form, campoNombre) {
     const lista = sugerencias(nombre.value).filter((k) => k !== normColor(nombre.value));
     sug.innerHTML = lista.map((k) => `<button type="button" data-k="${k}"><span class="sw" style="background:${TONOS[k]}"></span>${k}</button>`).join('');
   };
-  const num = form.numero;
-  nombre.addEventListener('input', () => {
-    pintar(true);
-    if (num && (!num.value || num.dataset.auto === '1')) { const n = numeroDeColor(nombre.value); num.value = n; num.dataset.auto = n ? '1' : ''; }
-  });
-  if (num) num.addEventListener('input', () => { num.dataset.auto = ''; });
+  nombre.addEventListener('input', () => pintar(true));
+  if (form.numero) enlazarNombreNumero(nombre, form.numero);
   sug.addEventListener('click', (e) => {
     const b = e.target.closest('[data-k]'); if (!b) return;
     nombre.value = b.dataset.k; hex.value = TONOS[b.dataset.k]; pintar(false); nombre.focus();
@@ -1387,26 +1418,14 @@ function abrirMuestra(ref, m) {
   $('#muestraTitle').textContent = `${m ? 'Editar' : 'Nueva'} muestra · ref. ${ref.ref}`;
   muAlcancePintar();
   $('#muestraDelete').hidden = !m;
-  const k = coloresConocidos();
-  $('#listaNombres').innerHTML = k.nom.map((n) => `<option value="${esc(n)}">`).join('');
-  $('#listaNumeros').innerHTML = k.num.map((n) => `<option value="${esc(n)}">`).join('');
+  refrescarListasColor();
   if (m) { f.nombre.value = m.nombre || ''; f.numero.value = m.numero || ''; }
   f.nombre.dataset.auto = f.numero.dataset.auto = '';
   muPintarFoto();
   $('#muestraDialog').returnValue = ''; $('#muestraDialog').showModal();
   requestAnimationFrame(muPintarFoto);
 }
-// Escribir el nombre completa el número y al revés (el número de un color es siempre el mismo).
-$('#muestraForm').nombre.addEventListener('input', (e) => {
-  const f = $('#muestraForm'); if (f.numero.value && f.numero.dataset.auto !== '1') return;
-  const n = numeroDeColor(e.target.value); f.numero.value = n; f.numero.dataset.auto = n ? '1' : '';
-});
-$('#muestraForm').numero.addEventListener('input', (e) => {
-  const f = $('#muestraForm'); f.numero.dataset.auto = '';
-  if (f.nombre.value && f.nombre.dataset.auto !== '1') return;
-  const n = nombreDeNumero(e.target.value); f.nombre.value = n; f.nombre.dataset.auto = n ? '1' : '';
-});
-$('#muestraForm').nombre.addEventListener('keydown', (e) => { if (e.key.length === 1 || e.key === 'Backspace') e.target.dataset.auto = ''; });
+enlazarNombreNumero($('#muestraForm').nombre, $('#muestraForm').numero);
 function elegirQuitar(m, ref, carta) {
   return new Promise((res) => {
     const d = $('#quitarMuDialog'); $('#quitarMuTxt').innerHTML = `La muestra <b>${esc(etiquetaMuestra(m))}</b> es de la carta ${esc(carta)} y la usan todas sus referencias. ¿Qué quieres hacer?`;
@@ -1530,7 +1549,7 @@ $('#muestraDialog').addEventListener('close', async () => {
         else rr.muestras.push(datos({ id: 'm' + uid() }));
       }
       // el número es el mismo para el mismo color: se aplica a los colores de las prendas con ese nombre
-      if (numero) for (const r of s.refs) for (const col of r.colores) if (normNom(col.nombre) === normNom(nombre)) col.numero = numero;
+      enlazarNumero(s, nombre, numero);
     }, id ? 'Muestra actualizada' : `Muestra ${[nombre, numero].join(' ').trim()} añadida ${alc === 'carta' ? 'a la carta ' + carta : 'a la ref. ' + muCtx.refNum}`);
   } else if (rv === 'delete' && id) {
     const ref = findRef(muCtx.refId); if (!ref) return;
@@ -1748,7 +1767,7 @@ function abrirRef(ref, galga) {
   f.querySelectorAll('.only-new').forEach((el) => (el.hidden = !!ref));
   if (ref) ['ref', 'nombre', 'marca', 'galga', 'carta', 'composicion', 'complemento'].forEach((k) => (f[k].value = ref[k] || ''));
   else if (galga) f.galga.value = galga;
-  tonoRef.refrescar();
+  tonoRef.refrescar(); refrescarListasColor(); f.color.dataset.auto = f.numero.dataset.auto = '';
   $('#refDialog').returnValue = ''; $('#refDialog').showModal();
 }
 $('#refDialog').addEventListener('close', () => {
@@ -1762,7 +1781,7 @@ $('#refDialog').addEventListener('close', () => {
   } else {
     const nueva = { id: 'r' + uid(), ...datos, colores: [{ id: 'c' + uid(), nombre: v('color').toUpperCase() || 'SIN COLOR', hex: f.hex.value, numero: (f.numero.value || '').trim(), fotos: {} }], notas: [] };
     ui.galga = ui.galga === 'todas' ? 'todas' : datos.galga;
-    mutate((s) => s.refs.push(nueva), 'Referencia creada').then(() => {
+    mutate((s) => { s.refs.push(nueva); enlazarNumero(s, nueva.colores[0].nombre, nueva.colores[0].numero); }, 'Referencia creada').then(() => {
       document.querySelector(`.ref[data-id="${nueva.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
   }
@@ -1775,7 +1794,8 @@ function abrirColor(ref, color) {
   $('#colorDialogTitle').textContent = color ? `Editar color · ${ref.ref}` : `Nuevo color · ${ref.ref}`;
   $('#colorDeleteBtn').hidden = !color || ref.colores.length < 2;
   if (color) { f.nombre.value = color.nombre; f.hex.value = color.hex; f.numero.value = color.numero || ''; }
-  colorCtx.numAuto = !color || !color.numero;
+  colorCtx.numAuto = !color || !color.numero; refrescarListasColor();
+  f.nombre.dataset.auto = f.numero.dataset.auto = '';
   const foto = color && (color.fotos?.frente || color.fotos?.espalda || color.fotos?.detalle);
   $('#colorFotoWrap').hidden = !foto;
   if (foto) { $('#colorFotoImg').src = foto; colorCtx.foto = foto; }
@@ -1786,7 +1806,7 @@ $('#colorDialog').addEventListener('close', async () => {
   const rv = $('#colorDialog').returnValue; const f = $('#colorForm'); const { refId, colorId } = colorCtx;
   if (rv === 'ok') {
     const nombre = f.nombre.value.trim().toUpperCase() || 'SIN COLOR'; const hex = f.hex.value; const numero = f.numero.value.trim();
-    const mismoNumero = (s) => { if (numero) for (const r of s.refs) for (const c of r.colores) if (normNom(c.nombre) === normNom(nombre)) c.numero = numero; };
+    const mismoNumero = (s) => enlazarNumero(s, nombre, numero);
     if (colorId) mutate((s) => { const c = findColor(s.refs.find((r) => r.id === refId), colorId); if (c) Object.assign(c, { nombre, hex, numero }); mismoNumero(s); }, 'Color actualizado');
     else {
       const id = 'c' + uid(); ui.color[refId] = id; ui.vista[refId] = 'frente';
@@ -2036,6 +2056,7 @@ function normalizar(s) {
     if (!r.colores.length) r.colores.push({ id: 'c' + uid(), nombre: 'SIN COLOR', hex: '#d9d4ca', fotos: {} });
     r.colores.forEach((c) => { c.id = c.id || 'c' + uid(); c.nombre = c.nombre || 'SIN COLOR'; c.hex = c.hex || '#d9d4ca'; c.fotos = c.fotos || {}; });
   }
+  reconciliarNumeros(s);
   return s;
 }
 
