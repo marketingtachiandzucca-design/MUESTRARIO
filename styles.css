@@ -456,3 +456,10 @@ img{display:block;max-width:100%}
 .pd-mu-list .sw{flex:none}
 .ps-tit{font-weight:600;letter-spacing:.2em;text-transform:uppercase}
 .pd-txt{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff;box-sizing:border-box}
+/* elegir una foto ya subida */
+.mu-gal-bar{margin:2px 0}
+.mu-gal{border:1px solid var(--line);border-radius:12px;padding:10px;background:#fff}
+.mu-gal-fotos{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;max-height:210px;overflow:auto}
+.mu-gal-fotos button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:4px;cursor:pointer;width:88px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:10px;letter-spacing:.04em;text-transform:uppercase}
+.mu-gal-fotos button:hover{border-color:var(--ink)}
+.mu-gal-fotos img{width:78px;height:96px;object-fit:cover;border-radius:5px}

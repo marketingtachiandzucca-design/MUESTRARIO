@@ -1399,6 +1399,7 @@ const tonoRef = conectarTono($('#refForm'), 'color');
 
 /* ---------- Muestras de color: añadir / editar ---------- */
 let muCtx = null;
+const MU_CROP_DEFECTO = () => ({ x: 0.5, y: 0.45, s: 0.14, sh: 0.14 });   // cuadro pequeño hacia el centro de la prenda
 const MU_FORMAS = [['vertical', 'Vertical'], ['cuadrado', 'Cuadrado'], ['horizontal', 'Horizontal'], ['libre', 'Medida libre']];
 const MU_ASP = { vertical: 1.5, cuadrado: 1, horizontal: 2 / 3 };   // alto / ancho
 // Recuadro (en píxeles de la foto) según la forma elegida. En «libre» el ancho y el alto son independientes.
@@ -1414,7 +1415,8 @@ function abrirMuestra(ref, m) {
   const f = $('#muestraForm'); f.reset();
   const propia = !!(m && (ref.muestras || []).some((x) => x.id === m.id));
   const forma = MU_FORMAS.some(([v]) => v === m?.forma) ? m.forma : (m?.ratio && !MU_ASP[m.forma] ? 'libre' : 'vertical');
-  muCtx = { refId: ref.id, refNum: ref.ref, carta, alcance: m ? (propia ? 'ref' : 'carta') : 'ref', propia, id: m?.id || null, foto: m?.foto || null, archivo: null, forma, crop: { x: 0.5, y: 0.5, s: 1, sh: 1 }, zoom: 1, sucio: false };
+  muCtx = { refId: ref.id, refNum: ref.ref, carta, alcance: m ? (propia ? 'ref' : 'carta') : 'ref', propia, id: m?.id || null, foto: m?.foto || null, archivo: null, fuente: null, forma: m ? forma : 'cuadrado', crop: m ? { x: 0.5, y: 0.5, s: 1, sh: 1 } : MU_CROP_DEFECTO(), zoom: 1, sucio: false };
+  $('#muGaleria').hidden = true;
   $('#muestraTitle').textContent = `${m ? 'Editar' : 'Nueva'} muestra · ref. ${ref.ref}`;
   muAlcancePintar();
   $('#muestraDelete').hidden = !m;
@@ -1442,7 +1444,25 @@ function muAlcancePintar() {
     : 'Solo se guarda en esta referencia. Las demás prendas no cambian.';
 }
 $('#muAlcance').addEventListener('click', (e) => { const b = e.target.closest('[data-mua]'); if (b) { muCtx.alcance = b.dataset.mua; muAlcancePintar(); } });
-function muFuente() { return muCtx.archivo ? (muCtx.url || (muCtx.url = URL.createObjectURL(muCtx.archivo))) : muCtx.foto; }
+/* Elegir la foto entre las que ya están subidas en el muestrario (de cualquier prenda) */
+function muGaleriaPintar() {
+  const conFoto = state.refs.filter((r) => r.colores.some((c) => VISTAS.some(([v]) => c.fotos?.[v])));
+  const sel = $('#muGalRef'); const actual = sel.value && conFoto.some((r) => r.id === sel.value) ? sel.value : (conFoto.some((r) => r.id === muCtx.refId) ? muCtx.refId : conFoto[0]?.id);
+  sel.innerHTML = conFoto.map((r) => `<option value="${r.id}">Ref. ${esc(r.ref)} · ${esc(r.nombre)}</option>`).join('');
+  sel.value = actual || '';
+  const ref = findRef(actual);
+  $('#muGalFotos').innerHTML = ref ? ref.colores.flatMap((c) => VISTAS.filter(([v]) => c.fotos?.[v]).map(([v, l]) =>
+    `<button type="button" data-gsrc="${esc(c.fotos[v])}"><img src="${esc(c.fotos[v])}" alt="" loading="lazy"><span>${esc(nomNum(c))} · ${l}</span></button>`)).join('') : '';
+  if (!conFoto.length) $('#muGalFotos').innerHTML = '<p class="pd-sub">Todavía no hay fotos subidas.</p>';
+}
+$('#muGalBtn').addEventListener('click', () => { const g = $('#muGaleria'); g.hidden = !g.hidden; if (!g.hidden) muGaleriaPintar(); });
+$('#muGalRef').addEventListener('change', muGaleriaPintar);
+$('#muGalFotos').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-gsrc]'); if (!b) return;
+  muCtx.archivo = null; muCtx.url = null; muCtx.fuente = b.dataset.gsrc; muCtx.forma = 'cuadrado'; muCtx.crop = MU_CROP_DEFECTO(); muCtx.zoom = 1; muCtx.sucio = true;
+  $('#muImg').dataset.src = ''; $('#muGaleria').hidden = true; muPintarFoto();
+});
+function muFuente() { return muCtx.archivo ? (muCtx.url || (muCtx.url = URL.createObjectURL(muCtx.archivo))) : (muCtx.fuente || muCtx.foto); }
 // La foto se ajusta para verse ENTERA dentro del visor; al acercar, el visor se centra en el recuadro.
 function muAjusta() {
   const im = $('#muImg'), v = $('#muView'); if (!im.naturalWidth) return;
@@ -1504,7 +1524,7 @@ $('#muMas').addEventListener('click', () => muZoom(muCtx.zoom + 1));
 $('#muMenos').addEventListener('click', () => muZoom(muCtx.zoom - 1));
 $('#muCambiar').addEventListener('click', () => muFile.click());
 const muFile = document.createElement('input'); muFile.type = 'file'; muFile.accept = 'image/*';
-function muNuevoArchivo(f) { muCtx.archivo = f; muCtx.url = null; muCtx.crop = { x: 0.5, y: 0.5, s: 1, sh: 1 }; muCtx.zoom = 1; muCtx.sucio = true; $('#muImg').dataset.src = ''; muPintarFoto(); }
+function muNuevoArchivo(f) { muCtx.archivo = f; muCtx.url = null; muCtx.fuente = null; muCtx.forma = 'cuadrado'; muCtx.crop = MU_CROP_DEFECTO(); muCtx.zoom = 1; muCtx.sucio = true; $('#muImg').dataset.src = ''; muPintarFoto(); }
 muFile.addEventListener('change', () => { if (muFile.files[0]) muNuevoArchivo(muFile.files[0]); muFile.value = ''; });
 $('#muestraFoto').addEventListener('click', () => muFile.click());
 $('#muestraFoto').addEventListener('dragover', (e) => e.preventDefault());
