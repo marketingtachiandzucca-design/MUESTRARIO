@@ -1417,6 +1417,13 @@ function abrirMuestra(ref, m) {
   const forma = MU_FORMAS.some(([v]) => v === m?.forma) ? m.forma : (m?.ratio && !MU_ASP[m.forma] ? 'libre' : 'vertical');
   muCtx = { refId: ref.id, refNum: ref.ref, carta, alcance: m ? (propia ? 'ref' : 'carta') : 'ref', propia, id: m?.id || null, foto: m?.foto || null, archivo: null, fuente: null, forma: m ? forma : 'cuadrado', crop: m ? { x: 0.5, y: 0.5, s: 1, sh: 1 } : MU_CROP_DEFECTO(), zoom: 1, sucio: false };
   $('#muGaleria').hidden = true;
+  // Muestra nueva: por defecto se usa la foto de la misma referencia que se está trabajando (el color que se ve, o el primero con foto).
+  if (!m) {
+    const cid = curColor(ref);
+    const orden = [findColor(ref, cid), ...ref.colores].filter(Boolean);
+    const foto = orden.map((c) => c.fotos?.frente || c.fotos?.espalda || c.fotos?.detalle).find(Boolean);
+    if (foto) { muCtx.fuente = foto; muCtx.sucio = true; }
+  }
   $('#muestraTitle').textContent = `${m ? 'Editar' : 'Nueva'} muestra · ref. ${ref.ref}`;
   muAlcancePintar();
   $('#muestraDelete').hidden = !m;
